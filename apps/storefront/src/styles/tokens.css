@@ -1,0 +1,104 @@
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* 基础表面与背景 */
+  --bg: #0b0c0e;
+  --surface: #121316;
+  --surface-elevated: #17191e;
+  --card-top: #26282e;
+  --card-bottom: #14151a;
+
+  /* 文本层级 */
+  --text: #f0f0f2;
+  --muted: #96979e;
+  --faint: #64666e;
+
+  /* 描边、玻璃态与光影 */
+  --line: #ffffff14;
+  --line-strong: #ffffff28;
+  --glass: #ffffff04;
+  --glass-hover: #ffffff09;
+  --rim-light: #ffffff24;
+  --shadow: #00000080;
+  --halo: #ffffff0a;
+
+  /* 主行动按钮（高对比反色） */
+  --button: #e8e8eb;
+  --button-text: #191a1d;
+  --button-hover: #ffffff;
+
+  /* 金属光泽渐变 */
+  --metal: linear-gradient(
+    135deg,
+    #fafafa 3%,
+    #b2b4bc 28%,
+    #f0f0f2 40%,
+    #6f727d 54%,
+    #d3d5db 70%,
+    #fafafa 83%,
+    #858995
+  );
+
+  /* 商城扩展语义色（低饱和度、高可读性） */
+  --status-instant: #34d399; /* 自动发货 / 即时交付 */
+  --status-instant-bg: #34d39914;
+  --status-manual: #fbbf24; /* 人工交付 / 需确认 */
+  --status-manual-bg: #fbbf2414;
+  --status-custom: #a5b4fc; /* 私信定制 */
+  --status-custom-bg: #a5b4fc14;
+  --status-disabled: #71717a; /* 暂不可售 */
+  --status-danger: #f87171; /* 表单错误 / 异常提示 */
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* 基础表面与背景（暖石展陈调） */
+  --bg: #f3f2ef;
+  --surface: #faf9f7;
+  --surface-elevated: #ffffff;
+  --card-top: #f2f3f5;
+  --card-bottom: #dcdde2;
+
+  /* 文本层级 */
+  --text: #232429;
+  --muted: #666970;
+  --faint: #747780;
+
+  /* 描边、玻璃态与光影 */
+  --line: #16171b15;
+  --line-strong: #16171b2b;
+  --glass: #ffffff66;
+  --glass-hover: #ffffffbf;
+  --rim-light: #ffffffcc;
+  --shadow: #2629351f;
+  --halo: #ffffff;
+
+  /* 主行动按钮 */
+  --button: #24262b;
+  --button-text: #fafafa;
+  --button-hover: #111215;
+
+  /* 金属光泽渐变 */
+  --metal: linear-gradient(
+    135deg,
+    #ffffff 3%,
+    #6b6e7b 28%,
+    #d7d9e0 40%,
+    #4b4f5c 54%,
+    #a4a7b5 70%,
+    #fdfdfd 83%,
+    #747783
+  );
+
+  /* 商城扩展语义色（亮底加深以保证 WCAG AA 对比度） */
+  --status-instant: #059669;
+  --status-instant-bg: #05966912;
+  --status-manual: #b45309;
+  --status-manual-bg: #b4530912;
+  --status-custom: #4338ca;
+  --status-custom-bg: #4338ca12;
+  --status-disabled: #71717a;
+  --status-danger: #dc2626;
+}

@@ -1,0 +1,145 @@
+package com.hanb1ng.shop.product;
+
+import static com.hanb1ng.shop.product.Models.*;
+
+import java.util.List;
+import org.apache.ibatis.annotations.*;
+
+@Mapper
+interface CatalogMapper {
+  @Select("select id,name,slug from categories order by id")
+  List<Category> categories();
+
+  @Insert("insert into categories(name,slug) values(#{name},#{slug})")
+  void createCategory(CategoryInput input);
+
+  @Update("update categories set name=#{c.name},slug=#{c.slug} where id=#{id}")
+  int updateCategory(long id, CategoryInput c);
+
+  @Delete("delete from categories where id=#{id}")
+  int deleteCategory(long id);
+
+  @Select("select name,announcement,telegram,homepage,wechat,email from site_config where id=1")
+  Site site();
+
+  @Update(
+    "update site_config set name=#{name},announcement=#{announcement},telegram=#{telegram},homepage=#{homepage},wechat=#{wechat},email=#{email} where id=1"
+  )
+  void saveSite(Site site);
+
+  record Filter(
+    boolean admin,
+    String username,
+    boolean favorites,
+    String category,
+    String q,
+    Delivery delivery,
+    boolean services,
+    Sort sort,
+    int offset,
+    int size
+  ) {}
+
+  String FIELDS = """
+  select p.id,p.category_id,p.slug,p.title,p.summary,p.icon_text,p.cover_image,p.delivery_note,p.description,
+  p.source_type,p.pricing_type,p.delivery_type,p.status,(f.product_id is not null) as favorite
+  """;
+  String FROM = """
+  from products p join categories c on c.id=p.category_id
+  left join favorites f on f.product_id=p.id and f.user_id=(select id from users where username=#{username})
+  """;
+  String FILTER =
+    FROM +
+    """
+    where (#{admin} or p.status='PUBLISHED')
+    and (not #{favorites} or f.product_id is not null)
+    and (#{category}='' or c.slug=#{category})
+    and (cast(#{delivery} as text) is null or p.delivery_type=#{delivery})
+    and (not #{services} or (p.source_type='SELF' and (p.pricing_type='CUSTOM' or p.delivery_type='MANUAL')))
+    and strpos(lower(p.title || ' ' || p.summary),lower(#{q}))>0
+    """;
+
+  @Select("select count(*) " + FILTER)
+  long count(Filter filter);
+
+  @Select(
+    FIELDS +
+      FILTER +
+      """
+      order by
+      case when #{sort}='price_asc' then (select min(price) from product_skus where product_id=p.id) end asc,
+      case when #{sort}='price_desc' then (select min(price) from product_skus where product_id=p.id) end desc nulls last,
+      p.id desc limit #{size} offset #{offset}
+      """
+  )
+  List<Row> list(Filter filter);
+
+  @Select(FIELDS + FROM + " where p.slug=#{slug} and (#{admin} or p.status='PUBLISHED')")
+  Row find(String slug, String username, boolean admin);
+
+  record SkuRow(long productId, String name, java.math.BigDecimal price, int stock) {}
+
+  record ImageRow(long productId, String url) {}
+
+  String IDS = "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>";
+
+  @Select(
+    "<script>select product_id,name,price,stock from product_skus where product_id in " +
+      IDS +
+      " order by id</script>"
+  )
+  List<SkuRow> skus(@Param("ids") List<Long> ids);
+
+  @Select(
+    "<script>select product_id,url from product_images where product_id in " +
+      IDS +
+      " order by product_id,position_index</script>"
+  )
+  List<ImageRow> images(@Param("ids") List<Long> ids);
+
+  @Select(
+    affectData = true,
+    value = """
+    insert into products(category_id,slug,title,summary,icon_text,cover_image,delivery_note,description,source_type,pricing_type,delivery_type,status)
+    values(#{categoryId},#{slug},#{title},#{summary},#{iconText},#{coverImage},#{deliveryNote},#{description},#{sourceType},#{pricingType},#{deliveryType},#{status})
+    returning id
+    """
+  )
+  long insert(ProductInput input);
+
+  @Update(
+    """
+    update products set category_id=#{p.categoryId},slug=#{p.slug},title=#{p.title},summary=#{p.summary},icon_text=#{p.iconText},
+    cover_image=#{p.coverImage},delivery_note=#{p.deliveryNote},description=#{p.description},source_type=#{p.sourceType},
+    pricing_type=#{p.pricingType},delivery_type=#{p.deliveryType},status=#{p.status} where id=#{id}
+    """
+  )
+  int update(long id, ProductInput p);
+
+  @Delete("delete from products where id=#{id}")
+  int delete(long id);
+
+  @Delete("delete from product_skus where product_id=#{id}")
+  void clearSkus(long id);
+
+  @Delete("delete from product_images where product_id=#{id}")
+  void clearImages(long id);
+
+  @Insert(
+    "insert into product_skus(product_id,name,price,stock) values(#{id},#{s.name},#{s.price},#{s.stock})"
+  )
+  void addSku(long id, Sku s);
+
+  @Insert("insert into product_images(product_id,position_index,url) values(#{id},#{position},#{url})")
+  void addImage(long id, int position, String url);
+
+  @Insert(
+    "insert into favorites(user_id,product_id) select id,#{id} from users where username=#{username} on conflict (user_id,product_id) do nothing"
+  )
+  void favorite(String username, long id);
+
+  @Delete(
+    "delete from favorites where product_id=#{id} and user_id=(select id from users where username=#{username})"
+  )
+  void unfavorite(String username, long id);
+}

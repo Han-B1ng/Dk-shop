@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@theme inline {
+  --color-base: var(--bg);
+  --color-panel: var(--surface);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-danger: var(--status-danger);
+  --font-sans:
+    Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@layer base {
+  body {
+    @apply bg-base text-ink;
+    min-height: 100vh;
+    overflow-wrap: anywhere;
+  }
+  h1 {
+    @apply text-3xl font-semibold tracking-tight;
+  }
+  h2 {
+    @apply text-xl font-semibold;
+  }
+  button,
+  input,
+  select,
+  .action {
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    padding: 0.6rem 0.9rem;
+    border-radius: 12px;
+    max-width: 100%;
+  }
+  button,
+  .action,
+  select {
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  a:hover,
+  button:hover {
+    color: var(--muted);
+  }
+  .primary {
+    background: var(--button);
+    color: var(--button-text);
+  }
+  .primary:hover {
+    background: var(--button-hover);
+    color: var(--button-text);
+  }
+  .wrap {
+    width: min(1180px, 100% - 112px);
+    margin: auto;
+  }
+  .grid-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .panel {
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: 24px;
+    background: var(--surface);
+    box-shadow: inset 0 1px var(--rim-light);
+  }
+  .mark {
+    background: var(--metal);
+    background-clip: text;
+    color: transparent;
+    font-weight: 800;
+  }
+  @media (max-width: 1050px) {
+    .wrap {
+      width: calc(100% - 64px);
+    }
+    .grid-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 680px) {
+    .wrap {
+      width: calc(100% - 36px);
+    }
+    .grid-list {
+      grid-template-columns: 1fr;
+    }
+    .panel {
+      padding: 18px;
+    }
+  }
+}

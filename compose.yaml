@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: ${SHOP_DB_PASSWORD:?set SHOP_DB_PASSWORD}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    ports: ["127.0.0.1:${SHOP_DB_PORT:-15432}:5432"]
+    volumes: ["shop-pg17:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD","pg_isready","-U","shop","-d","shop"]
+      interval: 5s
+      retries: 20
+volumes:
+  shop-pg17:

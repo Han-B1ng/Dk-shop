@@ -1,0 +1,18 @@
+server:
+  address: 127.0.0.1
+  port: ${SHOP_PORT:18080}
+  servlet.session.cookie:
+    name: SHOPSESSION
+    http-only: true
+    same-site: lax
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:${SHOP_DB_PORT:15432}/${SHOP_DB_NAME:shop}
+    username: shop
+    password: ${SHOP_DB_PASSWORD}
+  jackson.deserialization.fail-on-unknown-properties: true
+mybatis-plus.configuration:
+  map-underscore-to-camel-case: true
+  arg-name-based-constructor-auto-mapping: true
+springdoc.swagger-ui.enabled: true
+springdoc.api-docs.version: openapi_3_0

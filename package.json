@@ -1,0 +1,18 @@
+{
+  "name": "hanb1ng-shop",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "storefront": "npm run dev -w apps/storefront",
+    "admin": "npm run dev -w apps/admin",
+    "build": "npm run build --workspaces --if-present",
+    "generate": "openapi-typescript http://127.0.0.1:18080/v3/api-docs -o packages/api-client/schema.d.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.8.0",
+    "prettier": "^3.5.0"
+  }
+}

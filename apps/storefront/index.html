@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Han_B1ng Shop</title>
+    <script>
+      try {
+        if (localStorage.hanb1ng_shop_theme === "light")
+          document.documentElement.dataset.theme = "light";
+      } catch {}
+    </script>
+    <style>
+      html {
+        background: #0b0c0e;
+      }
+      html[data-theme="light"] {
+        background: #f3f2ef;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
