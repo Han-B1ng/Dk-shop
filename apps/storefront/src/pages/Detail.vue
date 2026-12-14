@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 import { api, read, message, ApiError, type Product } from "@shop/api-client";
-import { useShop, price, deliveries } from "../shop";
+import { useShop, useFavorite, price, deliveries, syncTime } from "../shop";
+import Icon from "../components/Icon.vue";
+import StatusBadge from "../components/StatusBadge.vue";
+import ProductStage from "../components/ProductStage.vue";
 const route = useRoute(),
-  router = useRouter(),
   shop = useShop();
 const p = ref<Product>(),
   error = ref(""),
   index = ref(0),
-  saving = ref(false);
+  photo = ref(""),
+  failed = ref(new Set<string>());
 const params = { path: { slug: String(route.params.slug) } };
 const sku = computed(() => p.value?.skus[index.value]);
 onMounted(async () => {
@@ -21,71 +24,334 @@ onMounted(async () => {
       data.skus.findIndex((s) => s.stock > 0),
     );
   } catch (e) {
-    error.value = message(e);
+    error.value =
+      e instanceof ApiError && e.status === 404
+        ? "商品不存在或已下架"
+        : message(e);
   }
 });
-function login() {
-  return router.push({ name: "login", query: { redirect: route.fullPath } });
-}
-async function toggle() {
-  if (!p.value || saving.value) return;
-  if (!shop.user.username) return login();
-  saving.value = true;
-  error.value = "";
-  try {
-    if (p.value.favorite) await api.DELETE("/api/v1/favorites/{slug}", { params });
-    else await api.PUT("/api/v1/favorites/{slug}", { params });
-    p.value.favorite = !p.value.favorite;
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 401) return login();
-    error.value = message(e);
-  } finally {
-    saving.value = false;
+const toggle = useFavorite();
+const images = computed(() => [
+  ...new Set(
+    [p.value?.coverImage, ...(p.value?.images || [])].filter(
+      (src): src is string => !!src && !failed.value.has(src),
+    ),
+  ),
+]);
+const amount = computed(
+  () => p.value && price(p.value, sku.value ? index.value : undefined),
+);
+const source = computed(() =>
+  p.value?.sourceType === "SELF" ? "自营" : "第三方",
+);
+const currentImage = computed(() =>
+  images.value.includes(photo.value) ? photo.value : images.value[0],
+);
+const fields = ref<HTMLFieldSetElement>();
+const invalid = ref("");
+function inquire(action: "telegram" | "copy") {
+  if (!p.value) return;
+  const lines = ["你好，我想咨询以下商品", "商品：" + p.value.title];
+  if (sku.value) lines.push("规格：" + sku.value.name);
+  lines.push("参考价：" + amount.value?.replace(/^参考价 /, ""));
+  const controls = fields.value?.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+  >("input,select,textarea");
+  for (const [i, field] of (p.value.formFields || []).entries()) {
+    const control = controls?.[i];
+    if (!control) return;
+    const value = control.value.trim();
+    if ((field.required && !value) || control.validity.typeMismatch) {
+      invalid.value = field.key;
+      shop.notify((value ? "请检查" : "请先填写") + field.label);
+      control.focus({ preventScroll: true });
+      control.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    if (value) lines.push(field.label + "：" + value);
   }
+  const draft = lines.join("\n");
+  if (action === "copy") return shop.copy(draft, "需求单");
+  if (shop.site?.telegram) {
+    const url = new URL(shop.site.telegram);
+    url.searchParams.set("text", draft);
+    window.location.assign(url.href);
+  }
+}
+const warning = computed(() => {
+  if (sku.value && sku.value.stock <= 0)
+    return "当前规格缺货，可咨询补货时间。";
+  if (p.value?.unavailableReason) return p.value.unavailableReason;
+  if (!p.value?.purchasable && p.value?.pricingType !== "CUSTOM")
+    return "暂未开放购买，可私信了解详情。";
+  return "";
+});
+function copyLink() {
+  shop.copy(window.location.href, "商品链接");
 }
 </script>
 <template>
-  <RouterLink to="/products">← 全部商品</RouterLink>
-  <p v-if="error" role="alert">{{ error }}</p>
-  <div v-if="p" class="mt-6 grid items-start gap-6 pb-24 md:grid-cols-12 md:pb-0">
-    <section class="space-y-5 md:col-span-7">
-      <div class="panel grid min-h-56 place-items-center">
-        <img v-if="p.coverImage" :src="p.coverImage" :alt="p.title" class="max-h-96" />
-        <span v-else class="mark font-mono text-7xl">{{ p.iconText || "H" }}</span>
-      </div>
-      <p class="whitespace-pre-wrap">{{ p.description }}</p>
-      <img v-for="(src, i) in p.images" :key="i" :src="src" alt="商品详情图" class="rounded-xl" />
-      <h2>交付与售后</h2>
-      <p>{{ p.deliveryNote || "联系确认交付安排" }}。请在合作前确认验收范围和退款条件。</p>
-    </section>
-    <aside class="panel space-y-5 md:sticky md:top-28 md:col-span-5">
-      <p class="text-sm text-muted">
-        {{ p.sourceType === "SELF" ? "自营" : "第三方" }} · {{ deliveries[p.deliveryType] }}
-      </p>
-      <h1>{{ p.title }}</h1>
-      <p>{{ p.summary }}</p>
-      <select v-if="p.skus.length" v-model="index" aria-label="商品规格">
-        <option v-for="(s, i) in p.skus" :key="i" :value="i">
-          {{ s.name }}{{ s.stock ? "" : " · 缺货" }}
-        </option>
-      </select>
-      <p v-if="p.unavailableReason || !sku?.stock" class="text-muted">
-        {{ p.unavailableReason || "库存不足" }}
-      </p>
-      <div
-        class="fixed inset-x-0 bottom-0 flex flex-wrap items-center gap-2 border-t border-line bg-panel p-3 pb-[calc(12px+env(safe-area-inset-bottom))] md:static md:p-0 md:pt-4"
-      >
-        <span class="mr-auto font-mono">{{ price(p, sku ? index : undefined) }}</span>
-        <button :disabled="saving" @click="toggle">{{ p.favorite ? "取消收藏" : "收藏商品" }}</button>
-        <a
-          v-if="shop.site"
-          class="action primary"
-          :href="shop.contact([p.title, sku?.name].filter(Boolean).join(' · '))"
-          >{{ p.purchasable && sku?.stock ? "即将开放购买 · 先咨询" : "私信咨询 ↗" }}</a
-        >
-      </div>
-      <RouterLink class="block text-sm text-muted" to="/services">查看合作说明</RouterLink>
-    </aside>
+  <nav class="breadcrumb" aria-label="面包屑导航">
+    <RouterLink
+      class="inline-flex shrink-0 items-center gap-2 hover:text-ink"
+      to="/products"
+      ><Icon name="arrow-left" />全部商品</RouterLink
+    >
+    <template v-if="p">
+      / <span class="truncate text-ink">{{ p.title }}</span></template
+    >
+  </nav>
+  <div v-if="error" class="panel empty" role="alert">
+    <Icon name="info" />{{ error
+    }}<RouterLink class="btn-secondary" to="/products">返回全部商品</RouterLink>
   </div>
-  <p v-else-if="!error">加载中…</p>
+  <div v-else-if="p" class="grid items-start gap-6 md:grid-cols-12">
+    <div class="min-w-0 space-y-4 md:col-span-7">
+      <ProductStage
+        :product="p"
+        :src="currentImage"
+        @failed="failed.add($event)"
+      />
+      <div v-if="images.length > 1" class="flex gap-3 overflow-x-auto p-1">
+        <button
+          v-for="(src, i) in images"
+          :key="src"
+          class="shrink-0 rounded-lg border border-line p-1 aria-pressed:border-ink"
+          :aria-pressed="currentImage === src"
+          :aria-label="'预览图片 ' + (i + 1)"
+          @click="photo = src"
+        >
+          <img
+            referrerpolicy="no-referrer"
+            @error="failed.add(src)"
+            class="h-14 w-20 rounded object-cover"
+            :src="src"
+            alt=""
+          />
+        </button>
+      </div>
+      <dl v-if="p.attributes?.length" class="panel grid grid-cols-2 gap-5">
+        <div v-for="attr in p.attributes" :key="attr.label" class="space-y-1">
+          <dt class="text-xs text-muted">{{ attr.label }}</dt>
+          <dd class="font-semibold">{{ attr.value }}</dd>
+        </div>
+      </dl>
+    </div>
+    <aside
+      class="panel space-y-5 md:sticky md:col-span-5 md:row-span-2"
+    >
+      <div class="flex items-center gap-3">
+        <span class="micro">{{ source }}</span><StatusBadge :product="p" />
+        <button
+          class="btn-ghost round ml-auto"
+          aria-label="复制商品链接"
+          title="复制商品链接"
+          @click="copyLink"
+        >
+          <Icon name="copy" />
+        </button>
+      </div>
+      <h1 class="text-3xl">{{ p.title }}</h1>
+      <p class="leading-6 text-muted">{{ p.summary }}</p>
+      <p class="price border-t border-line pt-5 text-3xl" aria-live="polite">
+        {{ amount }}
+      </p>
+      <time
+        v-if="p.priceSyncedAt"
+        class="micro block -mt-3"
+        :datetime="p.priceSyncedAt"
+        >公开参考价 · 同步于 {{ syncTime(p.priceSyncedAt) }}</time
+      >
+      <fieldset v-if="p.skus.length" class="min-w-0">
+        <legend class="mb-3 text-xs text-muted">选择规格</legend>
+        <div class="variants grid gap-2">
+          <button
+            v-for="(s, i) in p.skus"
+            :key="i"
+            class="rounded-lg border border-line-strong p-3 text-left transition hover:border-muted aria-pressed:border-ink aria-pressed:bg-line"
+            :aria-pressed="i === index"
+            @click="index = i"
+          >
+            <span
+              class="mb-2 flex items-center justify-between gap-1 font-medium"
+              >{{ s.name }}<Icon v-if="index === i" name="check"
+            /></span>
+            <span class="flex flex-wrap justify-between gap-1 text-xs"
+              ><span class="price">{{
+                p.pricingType === "CUSTOM"
+                  ? "按需求报价"
+                  : "¥" + s.price.toFixed(2)
+              }}</span
+              ><span :class="s.stock > 0 ? 'text-muted' : 'text-danger'">{{
+                s.stock > 0 ? "现货" : "缺货"
+              }}</span></span
+            >
+          </button>
+        </div>
+      </fieldset>
+      <p
+        v-if="warning"
+        role="status"
+        class="flex gap-2 rounded-lg border border-line bg-line p-3 text-xs leading-5"
+      >
+        <Icon name="info" />{{ warning }}
+      </p>
+      <fieldset
+        v-if="p.formFields?.length"
+        ref="fields"
+        class="min-w-0 space-y-4 border-t border-line pt-4"
+      >
+        <legend class="pr-3 font-semibold">填写充值 / 交付信息</legend>
+        <label
+          v-for="field in p.formFields"
+          :key="field.key"
+          class="grid min-w-0 gap-2"
+          @input="invalid = ''"
+        >
+          <span
+            >{{ field.label }}
+            <span v-if="field.required" class="text-danger">*</span></span
+          >
+          <select
+            v-if="field.type === 'select'"
+            class="field w-full"
+            :required="field.required"
+            :aria-invalid="invalid === field.key"
+          >
+            <option value="">{{ field.placeholder || "请选择" }}</option>
+            <option
+              v-for="option in field.options"
+              :key="option"
+              :value="option"
+            >
+              {{ option }}
+            </option>
+          </select>
+          <textarea
+            v-else-if="field.type === 'textarea'"
+            class="field w-full py-3"
+            rows="3"
+            :required="field.required"
+            :aria-invalid="invalid === field.key"
+            :placeholder="field.placeholder || undefined"
+          ></textarea>
+          <input
+            v-else
+            class="field w-full"
+            :type="field.type === 'email' ? 'email' : 'text'"
+            :required="field.required"
+            :aria-invalid="invalid === field.key"
+            :placeholder="field.placeholder || undefined"
+          />
+        </label>
+        <p class="text-xs leading-5 text-muted">
+          请勿填写密码或验证码。点击 Telegram 咨询会将以上信息带入聊天草稿。
+        </p>
+      </fieldset>
+      <div class="hidden gap-2 md:grid">
+        <button
+          v-if="shop.site?.telegram"
+          class="btn-primary"
+          @click="inquire('telegram')"
+        >
+          <Icon name="telegram" />Telegram 咨询<Icon name="arrow-up-right" />
+        </button>
+        <button class="btn-secondary" @click="inquire('copy')">
+          <Icon name="copy" />复制需求单
+        </button>
+        <button
+          class="btn-secondary"
+          :aria-pressed="p.favorite"
+          :disabled="shop.saving.has(p.slug)"
+          @click="toggle(p)"
+        >
+          <Icon :name="p.favorite ? 'heart-filled' : 'heart'" />{{
+            p.favorite ? "取消收藏" : "收藏商品"
+          }}
+        </button>
+      </div>
+      <RouterLink
+        class="flex items-center justify-center gap-2 text-xs text-muted hover:text-ink"
+        to="/services"
+        >查看合作说明 <Icon name="arrow-right"
+      /></RouterLink>
+    </aside>
+    <div class="space-y-8 leading-7 md:col-span-7">
+      <section>
+        <h2><span class="micro">01 /</span> 详细介绍</h2>
+        <p class="mt-3 whitespace-pre-wrap text-muted">
+          {{ p.description || p.summary }}
+        </p>
+      </section>
+      <section class="border-t border-line pt-6">
+        <h2><span class="micro">02 /</span> 交付与履约流程</h2>
+        <p class="my-4 rounded-lg border border-line bg-panel p-4">
+          {{ deliveries[p.deliveryType] }} ·
+          {{ p.deliveryNote || "请先联系确认交付安排" }}
+        </p>
+        <ol class="list-inside list-decimal space-y-2 text-muted">
+          <li>发送商品名称与所选规格，说明用途。</li>
+          <li>确认费用、交付方式和预计时间。</li>
+          <li>按约定接收交付内容，核对清单并验收。</li>
+        </ol>
+      </section>
+      <section class="border-t border-line pt-6">
+        <h2><span class="micro">03 /</span> 合作与售后须知</h2>
+        <p class="mt-3 text-muted">
+          合作前请确认使用权限、验收标准、售后期限和退款条件。如遇问题，请保留交付记录并联系我。
+        </p>
+      </section>
+    </div>
+    <div
+      class="dock fixed inset-x-0 bottom-0 z-20 flex items-center gap-2 border-t border-line px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden"
+    >
+      <div class="mr-auto min-w-0">
+        <p class="truncate text-xs text-muted">{{ sku?.name || p.title }}</p>
+        <p class="price">{{ amount }}</p>
+      </div>
+      <button
+        class="btn-secondary round"
+        aria-label="复制需求单"
+        @click="inquire('copy')"
+      >
+        <Icon name="copy" />
+      </button>
+      <button
+        class="btn-secondary round"
+        :aria-label="p.favorite ? '取消收藏' : '收藏商品'"
+        :aria-pressed="p.favorite"
+        :disabled="shop.saving.has(p.slug)"
+        @click="toggle(p)"
+      >
+        <Icon :name="p.favorite ? 'heart-filled' : 'heart'" />
+      </button>
+      <button
+        v-if="shop.site?.telegram"
+        class="btn-primary"
+        @click="inquire('telegram')"
+      >
+        <Icon name="telegram" />私信咨询
+      </button>
+    </div>
+  </div>
+  <div v-else class="panel empty animate-pulse" role="status">加载中…</div>
 </template>
+<style scoped>
+.field[aria-invalid="true"] {
+  border-color: var(--status-danger);
+  outline-color: var(--status-danger);
+}
+@media (min-width: 768px) {
+  aside {
+    top: calc(var(--topbar-compact) + 16px);
+    max-height: calc(100dvh - var(--topbar-compact) - 32px);
+    overflow-y: auto;
+  }
+}
+.dock {
+  background: var(--frost);
+}
+.variants {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+}
+</style>

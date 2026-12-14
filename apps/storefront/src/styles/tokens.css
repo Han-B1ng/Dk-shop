@@ -6,7 +6,7 @@
   --bg: #0b0c0e;
   --surface: #121316;
   --surface-elevated: #17191e;
-  --card-top: #26282e;
+  --card-top: #292b31;
   --card-bottom: #14151a;
 
   /* 文本层级 */
@@ -69,10 +69,10 @@
   /* 描边、玻璃态与光影 */
   --line: #16171b15;
   --line-strong: #16171b2b;
-  --glass: #ffffff66;
-  --glass-hover: #ffffffbf;
+  --glass: #ffffff44;
+  --glass-hover: #ffffffaa;
   --rim-light: #ffffffcc;
-  --shadow: #2629351f;
+  --shadow: #26293526;
   --halo: #ffffff;
 
   /* 主行动按钮 */
@@ -101,4 +101,12 @@
   --status-custom-bg: #4338ca12;
   --status-disabled: #71717a;
   --status-danger: #dc2626;
+}
+
+:root {
+  --material: linear-gradient(155deg, var(--card-top), var(--card-bottom) 78%);
+  --frost: color-mix(in srgb, var(--bg) 88%, transparent);
+  --soft-text: color-mix(in srgb, var(--muted) 84%, var(--text));
+  --inset: inset 0 1px 0 var(--rim-light);
+  --brushed: repeating-linear-gradient(0deg, transparent 0 1px, #ffffff05 1px 2px, #00000006 2px 3px);
 }

@@ -40,11 +40,12 @@ public class PublicController {
     @RequestParam(defaultValue = "") @Size(max = 120) String q,
     @RequestParam(required = false) Delivery delivery,
     @RequestParam(defaultValue = "false") boolean services,
+    @RequestParam(defaultValue = "false") boolean featured,
     @RequestParam(defaultValue = "latest") Sort sort,
     @RequestParam(defaultValue = "1") @Min(1) @Max(1000000) int page,
     @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
   ) {
-    return catalog.list(false, name(user), false, category, q, delivery, services, sort, page, size);
+    return catalog.list(false, name(user), false, category, q, delivery, services, featured, sort, page, size);
   }
 
   @GetMapping("/products/{slug}")
@@ -61,7 +62,7 @@ public class PublicController {
     @RequestParam(defaultValue = "1") @Min(1) @Max(1000000) int page,
     @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
   ) {
-    return catalog.list(false, user.getName(), true, "", "", null, false, Sort.latest, page, size);
+    return catalog.list(false, user.getName(), true, "", "", null, false, false, Sort.latest, page, size);
   }
 
   @PutMapping("/favorites/{slug}")

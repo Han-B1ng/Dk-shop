@@ -44,7 +44,7 @@ public class AdminController {
     @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
     @RequestParam(defaultValue = "") @Size(max = 120) String q
   ) {
-    return catalog.list(true, "", false, "", q, null, false, Sort.latest, page, size);
+    return catalog.list(true, "", false, "", q, null, false, false, Sort.latest, page, size);
   }
 
   @GetMapping("/products/{slug}")

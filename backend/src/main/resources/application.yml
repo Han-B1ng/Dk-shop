@@ -16,3 +16,10 @@ mybatis-plus.configuration:
   arg-name-based-constructor-auto-mapping: true
 springdoc.swagger-ui.enabled: true
 springdoc.api-docs.version: openapi_3_0
+shop:
+  supplier:
+    sync-on-startup: true
+    hongyu:
+      base-url: https://hongyuhub.com
+      app-id: ${MALL_APP_ID:}
+      app-key: ${MALL_APP_KEY:}

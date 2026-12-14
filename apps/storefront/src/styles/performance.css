@@ -1,0 +1,5 @@
+/* Pause decorative loops offscreen and in hidden tabs. */
+.is-motion-idle .atmosphere,
+.is-motion-idle .atmosphere::after {
+  animation-play-state: paused !important;
+}

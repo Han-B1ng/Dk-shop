@@ -1,0 +1,531 @@
+package com.hanb1ng.shop.supplier;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hanb1ng.shop.product.Models.Attribute;
+import com.hanb1ng.shop.product.Models.FormField;
+import com.hanb1ng.shop.supplier.HongyuClient.HongyuCommodity;
+import com.hanb1ng.shop.supplier.HongyuClient.RawWidget;
+import io.swagger.v3.oas.annotations.media.Schema;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.*;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class SupplierSyncService {
+
+  public static final String SUPPLIER_CODE = "HONGYU";
+  private static final String FEATURED_EXTERNAL_ID = "51";
+  private static final Logger log = LoggerFactory.getLogger(SupplierSyncService.class);
+  private static final Pattern SAFE_KEY = Pattern.compile("[^a-zA-Z0-9_]");
+  private static final Pattern LEADING_EMOJI = Pattern.compile("^[\\p{So}\\p{Cs}\\s]+");
+
+  private static final Map<String, String> FIXED_SLUGS = Map.of(
+    "51",
+    "chatgpt-plus",
+    "46",
+    "claude-pro",
+    "513",
+    "gemini-pro",
+    "752",
+    "kling-ai-standard"
+  );
+
+  @Schema(
+    requiredProperties = {
+      "supplierCode",
+      "mode",
+      "merchantConfigured",
+      "syncedCount",
+      "activeCount",
+      "lastSyncedAt",
+    }
+  )
+  public record SupplierStatus(
+    String supplierCode,
+    String mode,
+    boolean merchantConfigured,
+    long syncedCount,
+    long activeCount,
+    @Schema(nullable = true) Instant lastSyncedAt
+  ) {}
+
+  @Schema(
+    requiredProperties = {
+      "externalId",
+      "rawName",
+      "productKind",
+      "referencePrice",
+      "mapped",
+      "remoteActive",
+    }
+  )
+  public record SupplierCatalogItem(
+    String externalId,
+    String rawName,
+    String productKind,
+    BigDecimal referencePrice,
+    boolean mapped,
+    @Schema(nullable = true) Long productId,
+    @Schema(nullable = true) String productSlug,
+    boolean remoteActive
+  ) {}
+
+  @Schema(requiredProperties = { "created", "updated", "deactivated", "totalFetched", "syncedAt" })
+  public record SyncResult(
+    int created,
+    int updated,
+    int deactivated,
+    int totalFetched,
+    Instant syncedAt
+  ) {}
+
+  private final HongyuClient client;
+  private final SupplierMapper db;
+  private final ObjectMapper json;
+
+  public SupplierSyncService(HongyuClient client, SupplierMapper db, ObjectMapper json) {
+    this.client = client;
+    this.db = db;
+    this.json = json;
+  }
+
+  public SupplierStatus status() {
+    return new SupplierStatus(
+      SUPPLIER_CODE,
+      client.mode(),
+      client.isMerchantConfigured(),
+      db.countBySupplier(SUPPLIER_CODE),
+      db.countActiveBySupplier(SUPPLIER_CODE),
+      db.lastSyncedAt(SUPPLIER_CODE)
+    );
+  }
+
+  public List<SupplierCatalogItem> catalog() {
+    var existingByExt = new HashMap<String, SupplierMapper.SupplierProductRow>();
+    for (var row : db.findAllBySupplier(SUPPLIER_CODE)) {
+      existingByExt.put(row.externalId(), row);
+    }
+    List<HongyuCommodity> remote;
+    try {
+      remote = client.fetchPublicCatalog(false);
+    } catch (RuntimeException e) {
+      log.warn("Failed to fetch remote supplier catalog for admin view: {}", e.getMessage());
+      return existingByExt
+        .values()
+        .stream()
+        .map(r ->
+          new SupplierCatalogItem(
+            r.externalId(),
+            r.rawName(),
+            r.productKind(),
+            r.referencePrice(),
+            r.productId() != null,
+            r.productId(),
+            r.productSlug(),
+            r.remoteActive()
+          )
+        )
+        .toList();
+    }
+
+    List<SupplierCatalogItem> items = new ArrayList<>(remote.size());
+    for (var c : remote) {
+      var mapped = existingByExt.get(c.externalId());
+      items.add(
+        new SupplierCatalogItem(
+          c.externalId(),
+          c.name(),
+          classifyKind(c),
+          c.price(),
+          mapped != null && mapped.productId() != null,
+          mapped == null ? null : mapped.productId(),
+          mapped == null ? null : mapped.productSlug(),
+          true
+        )
+      );
+    }
+    return items;
+  }
+
+  @Transactional
+  public SyncResult sync(boolean forceRefresh) {
+    List<HongyuCommodity> commodities = client.fetchPublicCatalog(forceRefresh);
+    return syncItems(commodities);
+  }
+
+  @Transactional
+  public SyncResult syncItems(List<HongyuCommodity> commodities) {
+    Instant now = Instant.now();
+    Long goodsCatId = db.findCategoryIdBySlug("ai-goods");
+    Long rechargeCatId = db.findCategoryIdBySlug("recharge");
+    if (goodsCatId == null || rechargeCatId == null) {
+      throw new IllegalStateException("缺少基础分类 ai-goods 或 recharge");
+    }
+
+    var existingByExt = new HashMap<String, SupplierMapper.SupplierProductRow>();
+    for (var row : db.findAllBySupplier(SUPPLIER_CODE)) {
+      existingByExt.put(row.externalId(), row);
+    }
+
+    Set<String> seenExternalIds = new HashSet<>();
+    int created = 0;
+    int updated = 0;
+
+    for (var c : commodities) {
+      seenExternalIds.add(c.externalId());
+      String kind = classifyKind(c);
+      var existing = existingByExt.get(c.externalId());
+
+      if (existing != null && existing.productId() != null) {
+        db.upsertSupplierProduct(
+          SUPPLIER_CODE,
+          c.externalId(),
+          existing.productId(),
+          truncate(c.name(), 255),
+          kind,
+          c.price(),
+          true,
+          now
+        );
+        int skuUpdated = db.updateDefaultSku(existing.productId(), c.price(), 1);
+        if (skuUpdated == 0) {
+          db.insertSku(existing.productId(), extractSkuName(c.name()), c.price(), 1);
+        }
+        updated++;
+      } else {
+        long categoryId = "RECHARGE".equals(kind) ? rechargeCatId : goodsCatId;
+        String slug = resolveUniqueSlug(c);
+        String title = buildTitle(c);
+        String summary = buildSummary(kind);
+        String iconText = detectIcon(c);
+        String deliveryNote = SupplierAdapter.DEFAULT_UNAVAILABLE_REASON;
+        String description = buildDescription(c, kind);
+        String extraConfig = serializeExtraConfig(buildAttributes(c, kind), buildFormFields(c, kind));
+        boolean featured = FEATURED_EXTERNAL_ID.equals(c.externalId());
+
+        long productId = db.insertSupplierProduct(
+          categoryId,
+          slug,
+          title,
+          summary,
+          iconText,
+          c.cover(),
+          deliveryNote,
+          description,
+          extraConfig,
+          featured
+        );
+        db.insertSku(productId, extractSkuName(c.name()), c.price(), 1);
+        db.upsertSupplierProduct(
+          SUPPLIER_CODE,
+          c.externalId(),
+          productId,
+          truncate(c.name(), 255),
+          kind,
+          c.price(),
+          true,
+          now
+        );
+        created++;
+      }
+    }
+
+    int deactivated = 0;
+    for (var existing : existingByExt.values()) {
+      if (!seenExternalIds.contains(existing.externalId()) && existing.remoteActive()) {
+        db.markInactive(SUPPLIER_CODE, existing.externalId(), now);
+        if (existing.productId() != null) {
+          db.updateDefaultSku(existing.productId(), existing.referencePrice(), 0);
+        }
+        deactivated++;
+      }
+    }
+
+    log.info(
+      "Supplier sync finished: fetched={}, created={}, updated={}, deactivated={}",
+      commodities.size(),
+      created,
+      updated,
+      deactivated
+    );
+    return new SyncResult(created, updated, deactivated, commodities.size(), now);
+  }
+
+  @Bean
+  @ConditionalOnProperty(name = "shop.supplier.sync-on-startup", havingValue = "true", matchIfMissing = true)
+  ApplicationRunner supplierStartupSync() {
+    return args -> {
+      try {
+        sync(false);
+      } catch (Exception e) {
+        log.warn("Startup supplier sync degraded gracefully: {}", e.getMessage());
+      }
+    };
+  }
+
+  static String classifyKind(HongyuCommodity c) {
+    String name = c.name() == null ? "" : c.name();
+    if (name.contains("成品账号") || name.contains("成品号")) {
+      return "GOODS";
+    }
+    String combined = name + " " + String.join(" ", c.tags() == null ? List.of() : c.tags());
+    for (String kw : List.of(
+      "直充",
+      "代充",
+      "官方充值",
+      "代开通",
+      "代扫码",
+      "点数充值",
+      "自助充值",
+      "续费",
+      "充值",
+      "订阅到你账号"
+    )) {
+      if (combined.contains(kw)) {
+        return "RECHARGE";
+      }
+    }
+    return "GOODS";
+  }
+
+  private String resolveUniqueSlug(HongyuCommodity c) {
+    String base = baseSlug(c);
+    if (db.findProductIdBySlug(base) == null) return base;
+    String fallback = "hy-" + sanitizeSlugPart(c.externalId());
+    if (db.findProductIdBySlug(fallback) == null) return fallback;
+    return fallback + "-" + Math.abs(c.name().hashCode() % 1000);
+  }
+
+  static String baseSlug(HongyuCommodity c) {
+    String fixed = FIXED_SLUGS.get(c.externalId());
+    if (fixed != null) return fixed;
+    String idPart = sanitizeSlugPart(c.externalId());
+    String brandPrefix = detectBrandSlug(c);
+    if (brandPrefix != null) {
+      return brandPrefix + "-" + idPart;
+    }
+    return "hy-" + idPart;
+  }
+
+  private static String sanitizeSlugPart(String raw) {
+    String s = raw == null ? "" : raw.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-");
+    s = s.replaceAll("^-+|-+$", "");
+    return s.isEmpty() ? "item" : s;
+  }
+
+  private static String detectBrandSlug(HongyuCommodity c) {
+    String text = ((c.name() == null ? "" : c.name()) + " " + (c.categoryName() == null ? "" : c.categoryName()))
+      .toLowerCase(Locale.ROOT);
+    if (text.contains("chatgpt") || text.contains("gpt") || text.contains("codex")) return "chatgpt";
+    if (text.contains("claude")) return "claude";
+    if (text.contains("gemini")) return "gemini";
+    if (text.contains("grok")) return "grok";
+    if (text.contains("cursor")) return "cursor";
+    if (text.contains("midjourney")) return "midjourney";
+    if (text.contains("perplexity")) return "perplexity";
+    if (text.contains("kling") || text.contains("可灵")) return "kling";
+    if (text.contains("canva")) return "canva";
+    if (text.contains("capcut") || text.contains("剪映")) return "capcut";
+    if (text.contains("youtube") || text.contains("油管")) return "youtube";
+    if (text.contains("heygen")) return "heygen";
+    if (text.contains("muse")) return "muse";
+    if (text.contains("microsoft") || text.contains("office")) return "microsoft";
+    if (text.contains("google") || text.contains("谷歌")) return "google";
+    return null;
+  }
+
+  static String detectBrandLabel(HongyuCommodity c) {
+    String text = ((c.name() == null ? "" : c.name()) + " " + (c.categoryName() == null ? "" : c.categoryName()))
+      .toLowerCase(Locale.ROOT);
+    if (text.contains("chatgpt") || text.contains("gpt") || text.contains("codex")) return "ChatGPT / OpenAI";
+    if (text.contains("claude")) return "Claude";
+    if (text.contains("gemini")) return "Gemini";
+    if (text.contains("grok") && text.contains("cursor")) return "Grok / X / Cursor";
+    if (text.contains("grok")) return "Grok";
+    if (text.contains("cursor")) return "Cursor";
+    if (text.contains("midjourney")) return "Midjourney";
+    if (text.contains("perplexity")) return "Perplexity";
+    if (text.contains("kling") || text.contains("可灵")) return "可灵 AI";
+    if (text.contains("canva")) return "Canva";
+    if (text.contains("capcut") || text.contains("剪映")) return "CapCut";
+    if (text.contains("youtube") || text.contains("油管")) return "YouTube";
+    if (text.contains("heygen")) return "HeyGen";
+    if (text.contains("muse")) return "Muse AI";
+    if (text.contains("microsoft") || text.contains("office")) return "Microsoft 365";
+    if (text.contains("google") || text.contains("谷歌")) return "Google";
+    return c.categoryName() != null && !c.categoryName().isBlank() ? truncate(c.categoryName(), 40) : "数字服务";
+  }
+
+  static String detectIcon(HongyuCommodity c) {
+    String text = ((c.name() == null ? "" : c.name()) + " " + (c.categoryName() == null ? "" : c.categoryName()))
+      .toLowerCase(Locale.ROOT);
+    if (text.contains("chatgpt") || text.contains("gpt") || text.contains("codex")) return "G";
+    if (text.contains("claude")) return "✳";
+    if (text.contains("gemini")) return "✦";
+    if (text.contains("kling") || text.contains("可灵")) return "K";
+    if (text.contains("cursor") && !text.contains("grok")) return "C";
+    if (text.contains("midjourney")) return "M";
+    if (text.contains("grok")) return "X";
+    if (text.contains("perplexity")) return "P";
+    if (text.contains("canva")) return "Cv";
+    if (text.contains("capcut") || text.contains("剪映")) return "Cc";
+    if (text.contains("youtube") || text.contains("油管")) return "▶";
+    if (text.contains("heygen")) return "H";
+    if (text.contains("muse")) return "Mu";
+    if (text.contains("microsoft") || text.contains("office")) return "⊞";
+    if (text.contains("google") || text.contains("谷歌")) return "Go";
+    return "◈";
+  }
+
+  static String buildTitle(HongyuCommodity c) {
+    if (FEATURED_EXTERNAL_ID.equals(c.externalId())) {
+      return "ChatGPT Plus 官方直充月卡";
+    }
+    String cleaned = LEADING_EMOJI.matcher(c.name()).replaceFirst("").trim();
+    if (cleaned.isEmpty()) cleaned = c.name().trim();
+    return truncate(cleaned, 120);
+  }
+
+  static String buildSummary(String kind) {
+    return "RECHARGE".equals(kind) ? "官方账号代充 · 实时参考价" : "数字订阅商品 · 实时参考价";
+  }
+
+  static String buildDescription(HongyuCommodity c, String kind) {
+    String modeDesc = "RECHARGE".equals(kind)
+      ? "本商品为官方账号代充 / 直充服务，价格同步实时公开参考价。请先私信确认当前可充状态与所需信息，切勿在公开备注中发送主密码。"
+      : "本商品为数字订阅 / 成品账号类商品，价格同步实时公开参考价。请先私信确认最新库存、质保说明及交付方式。";
+    return buildTitle(c) + "\n\n" + modeDesc;
+  }
+
+  static String extractPeriod(String name) {
+    String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+    if (lower.contains("年费") || lower.contains("年卡") || lower.contains("12 个月") || lower.contains("12个月") || lower.contains("1年") || lower.contains("年plus")) {
+      return "年卡 / 12 个月";
+    }
+    if (lower.contains("季卡") || lower.contains("3个月") || lower.contains("3 个月")) {
+      return "季卡 / 3 个月";
+    }
+    if (lower.contains("月卡") || lower.contains("月费") || lower.contains("一个月") || lower.contains("1个月") || lower.contains("1 个月") || lower.contains("30天") || lower.contains("30 天")) {
+      return "月卡 / 30 天";
+    }
+    if (lower.contains("接码") || lower.contains("扫码") || lower.contains("点数") || lower.contains("美刀") || lower.contains("额度")) {
+      return "按次 / 额度";
+    }
+    return "标准规格";
+  }
+
+  static String extractSkuName(String name) {
+    String period = extractPeriod(name);
+    if ("年卡 / 12 个月".equals(period)) return "年卡";
+    if ("季卡 / 3 个月".equals(period)) return "季卡";
+    if ("月卡 / 30 天".equals(period)) return "月卡";
+    return "标准版";
+  }
+
+  static List<Attribute> buildAttributes(HongyuCommodity c, String kind) {
+    String deliveryMode;
+    String lower = c.name().toLowerCase(Locale.ROOT);
+    if ("RECHARGE".equals(kind)) {
+      deliveryMode = "官方代充 / 直充";
+    } else if (lower.contains("cdk") || lower.contains("卡密")) {
+      deliveryMode = "兑换码 / 卡密";
+    } else if (lower.contains("接码")) {
+      deliveryMode = "接码服务";
+    } else {
+      deliveryMode = "成品账号 / 自动发卡";
+    }
+    return List.of(
+      new Attribute("交付形态", deliveryMode),
+      new Attribute("适用品牌", detectBrandLabel(c)),
+      new Attribute("规格周期", extractPeriod(c.name())),
+      new Attribute("报价说明", "实时公开参考价")
+    );
+  }
+
+  static List<FormField> buildFormFields(HongyuCommodity c, String kind) {
+    if (c.widgets() != null && !c.widgets().isEmpty()) {
+      List<FormField> fields = new ArrayList<>();
+      Set<String> usedKeys = new HashSet<>();
+      int idx = 1;
+      for (RawWidget w : c.widgets()) {
+        String key = SAFE_KEY.matcher(w.name() == null ? "" : w.name()).replaceAll("");
+        if (key.isEmpty()) key = "field_" + idx;
+        if (key.length() > 40) key = key.substring(0, 40);
+        while (!usedKeys.add(key)) {
+          key = "field_" + (++idx);
+        }
+        String label = (w.title() == null || w.title().isBlank()) ? key : truncate(w.title(), 60);
+        String lower = (label + " " + key + " " + (w.placeholder() == null ? "" : w.placeholder())).toLowerCase(
+          Locale.ROOT
+        );
+        boolean sensitive = lower.contains("密码") || lower.contains("password") || lower.contains("secret") || lower.contains("token");
+        String type = mapWidgetType(w.type(), w.options());
+        String placeholder = sensitive
+          ? "沟通确认后再提供，请勿在此直接发送主密码"
+          : (w.placeholder() == null || w.placeholder().isBlank() ? "请输入" + label : truncate(w.placeholder(), 120));
+        boolean required = !sensitive && w.required();
+        List<String> options = "select".equals(type) ? w.options() : List.of();
+        fields.add(new FormField(key, label, type, placeholder, required, options));
+        idx++;
+      }
+      if (!fields.isEmpty()) return List.copyOf(fields);
+    }
+
+    if ("RECHARGE".equals(kind)) {
+      return List.of(
+        new FormField(
+          "account",
+          "充值账号 / 邮箱",
+          "text",
+          "输入需充值的账号或邮箱（请勿在此填密码）",
+          true,
+          List.of()
+        ),
+        new FormField(
+          "note",
+          "备注说明",
+          "text",
+          "可选：当前订阅状态或充值时间要求",
+          false,
+          List.of()
+        )
+      );
+    }
+    return List.of();
+  }
+
+  private static String mapWidgetType(String rawType, List<String> options) {
+    String t = rawType == null ? "" : rawType.toLowerCase(Locale.ROOT);
+    if ("select".equals(t) || "radio".equals(t) || (options != null && !options.isEmpty())) {
+      return "select";
+    }
+    if ("textarea".equals(t)) return "textarea";
+    if ("email".equals(t)) return "email";
+    return "text";
+  }
+
+  private String serializeExtraConfig(List<Attribute> attributes, List<FormField> formFields) {
+    Map<String, Object> config = new LinkedHashMap<>();
+    config.put("attributes", attributes);
+    config.put("formFields", formFields);
+    try {
+      return json.writeValueAsString(config);
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("Failed to serialize extra_config", e);
+    }
+  }
+
+  private static String truncate(String s, int max) {
+    if (s == null) return "";
+    return s.length() <= max ? s : s.substring(0, max);
+  }
+}

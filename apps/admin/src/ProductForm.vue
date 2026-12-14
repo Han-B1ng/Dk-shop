@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElSwitch } from "element-plus";
 import { ref } from "vue";
 import type { Models, Product } from "@shop/api-client";
 const props = defineProps<{ item?: Product; groups: Models["Category"][]; busy: boolean }>();
@@ -19,6 +20,9 @@ const draft = ref<Models["ProductInput"]>(
         pricingType: item.pricingType,
         deliveryType: item.deliveryType,
         status: item.status,
+        featured: item.featured,
+        attributes: item.attributes,
+        formFields: item.formFields,
         images: [...item.images],
         skus: item.skus.map((s) => ({ ...s })),
       }
@@ -32,12 +36,20 @@ const draft = ref<Models["ProductInput"]>(
         pricingType: "FIXED",
         deliveryType: "MANUAL",
         status: "DRAFT",
+        featured: false,
+        attributes: [],
+        formFields: [],
         skus: [],
         images: [],
       },
 );
-const sources = { SELF: "自营", SUPPLIER: "供应商（Mock）" };
-const prices = { FIXED: "固定售价", COST_PLUS: "成本加价（预留）", CUSTOM: "定制报价", FREE: "免费" };
+const sources = { SELF: "自营", SUPPLIER: "供应商" };
+const prices = {
+  FIXED: "固定售价",
+  COST_PLUS: "成本加价（预留）",
+  CUSTOM: "定制报价",
+  FREE: "免费",
+};
 const deliveries = {
   CONTACT: "私信联系",
   MANUAL: "人工交付",
@@ -80,6 +92,7 @@ function save() {
       <label>无图符号<el-input v-model="draft.iconText" maxlength="32" /></label>
       <label>封面图 HTTPS 地址<el-input v-model="draft.coverImage" maxlength="512" /></label>
     </div>
+    <label>设为首页精选（featured）<el-switch v-model="draft.featured" /></label>
     <label>一句话简介<el-input v-model="draft.summary" required maxlength="255" /></label>
     <label>交付说明<el-input v-model="draft.deliveryNote" maxlength="255" /></label>
     <label

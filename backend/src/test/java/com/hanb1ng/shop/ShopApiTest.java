@@ -137,8 +137,11 @@ class ShopApiTest {
       .perform(get(BASE + "/site/config"))
       .andExpect(jsonPath("$.telegram").value("https://t.me/HAN_B1NG"))
       .andExpect(jsonPath("$.homepage").value("https://hanb1ng.com/"));
+    http.perform(get(BASE + "/products/mock-api")).andExpect(status().isNotFound());
+    http.perform(get(BASE + "/products/sample-template")).andExpect(status().isNotFound());
     var result = http
-      .perform(get(BASE + "/products/mock-api"))
+      .perform(get(BASE + "/products/agent"))
+      .andExpect(status().isOk())
       .andExpect(jsonPath("$.purchasable").value(false))
       .andExpect(jsonPath("$.unavailableReason").isString())
       .andReturn();
@@ -160,6 +163,10 @@ class ShopApiTest {
       "skus",
       "images",
       "favorite",
+      "featured",
+      "attributes",
+      "formFields",
+      "priceSyncedAt",
       "purchasable",
       "unavailableReason"
     );

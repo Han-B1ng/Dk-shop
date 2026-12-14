@@ -35,6 +35,7 @@ interface CatalogMapper {
     String q,
     Delivery delivery,
     boolean services,
+    boolean featured,
     Sort sort,
     int offset,
     int size
@@ -42,10 +43,12 @@ interface CatalogMapper {
 
   String FIELDS = """
   select p.id,p.category_id,p.slug,p.title,p.summary,p.icon_text,p.cover_image,p.delivery_note,p.description,
-  p.source_type,p.pricing_type,p.delivery_type,p.status,(f.product_id is not null) as favorite
+  p.extra_config::text as extra_config,p.source_type,p.pricing_type,p.delivery_type,p.status,
+  p.featured,sp.synced_at as price_synced_at,(f.product_id is not null) as favorite
   """;
   String FROM = """
   from products p join categories c on c.id=p.category_id
+  left join supplier_products sp on sp.product_id=p.id
   left join favorites f on f.product_id=p.id and f.user_id=(select id from users where username=#{username})
   """;
   String FILTER =
@@ -56,6 +59,7 @@ interface CatalogMapper {
     and (#{category}='' or c.slug=#{category})
     and (cast(#{delivery} as text) is null or p.delivery_type=#{delivery})
     and (not #{services} or (p.source_type='SELF' and (p.pricing_type='CUSTOM' or p.delivery_type='MANUAL')))
+    and (not #{featured} or p.featured)
     and strpos(lower(p.title || ' ' || p.summary),lower(#{q}))>0
     """;
 
@@ -97,24 +101,36 @@ interface CatalogMapper {
   )
   List<ImageRow> images(@Param("ids") List<Long> ids);
 
+  @Select("select extra_config::text from products where id=#{id}")
+  String findExtraConfig(long id);
+
   @Select(
     affectData = true,
     value = """
-    insert into products(category_id,slug,title,summary,icon_text,cover_image,delivery_note,description,source_type,pricing_type,delivery_type,status)
-    values(#{categoryId},#{slug},#{title},#{summary},#{iconText},#{coverImage},#{deliveryNote},#{description},#{sourceType},#{pricingType},#{deliveryType},#{status})
+    insert into products(category_id,slug,title,summary,icon_text,cover_image,delivery_note,description,extra_config,source_type,pricing_type,delivery_type,status,featured)
+    values(#{p.categoryId},#{p.slug},#{p.title},#{p.summary},#{p.iconText},#{p.coverImage},#{p.deliveryNote},#{p.description},cast(#{extraConfig} as jsonb),#{p.sourceType},#{p.pricingType},#{p.deliveryType},#{p.status},#{featured})
     returning id
     """
   )
-  long insert(ProductInput input);
+  long insert(
+    @Param("p") ProductInput p,
+    @Param("featured") boolean featured,
+    @Param("extraConfig") String extraConfig
+  );
 
   @Update(
     """
     update products set category_id=#{p.categoryId},slug=#{p.slug},title=#{p.title},summary=#{p.summary},icon_text=#{p.iconText},
-    cover_image=#{p.coverImage},delivery_note=#{p.deliveryNote},description=#{p.description},source_type=#{p.sourceType},
-    pricing_type=#{p.pricingType},delivery_type=#{p.deliveryType},status=#{p.status} where id=#{id}
+    cover_image=#{p.coverImage},delivery_note=#{p.deliveryNote},description=#{p.description},extra_config=cast(#{extraConfig} as jsonb),
+    source_type=#{p.sourceType},pricing_type=#{p.pricingType},delivery_type=#{p.deliveryType},status=#{p.status},featured=#{featured} where id=#{id}
     """
   )
-  int update(long id, ProductInput p);
+  int update(
+    @Param("id") long id,
+    @Param("p") ProductInput p,
+    @Param("featured") boolean featured,
+    @Param("extraConfig") String extraConfig
+  );
 
   @Delete("delete from products where id=#{id}")
   int delete(long id);

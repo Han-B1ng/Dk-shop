@@ -10,7 +10,11 @@ import "./styles/main.css";
 
 const router = createRouter({
   history: createWebHistory(),
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior(to, from, saved) {
+    if (saved) return saved;
+    if (to.path === from.path && to.query.page === from.query.page) return false;
+    return { top: 0 };
+  },
   routes: [
     { path: "/", name: "home", component: Catalog },
     { path: "/products", name: "products", component: Catalog },

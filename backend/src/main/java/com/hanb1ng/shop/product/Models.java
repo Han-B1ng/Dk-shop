@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 
 public class Models {
@@ -66,6 +67,26 @@ public class Models {
     @NotNull @Min(0) Integer stock
   ) {}
 
+  @Schema(requiredProperties = { "label", "value" })
+  public record Attribute(
+    @NotBlank @Size(max = 60) String label,
+    @NotBlank @Size(max = 120) String value
+  ) {}
+
+  @Schema(requiredProperties = { "key", "label", "type", "required", "options" })
+  public record FormField(
+    @NotBlank @Pattern(regexp = "[a-zA-Z0-9_]{1,40}") String key,
+    @NotBlank @Size(max = 60) String label,
+    @NotBlank @Pattern(regexp = "text|email|textarea|select") String type,
+    @Schema(nullable = true) @Size(max = 120) String placeholder,
+    boolean required,
+    List<@NotBlank @Size(max = 80) String> options
+  ) {
+    public FormField {
+      options = options == null ? List.of() : List.copyOf(options);
+    }
+  }
+
   @Schema(
     requiredProperties = {
       "categoryId",
@@ -95,7 +116,10 @@ public class Models {
     @NotNull Delivery deliveryType,
     @NotNull Status status,
     @NotNull @Size(max = 50) List<@NotNull @Valid Sku> skus,
-    @NotNull @Size(max = 20) List<@NotBlank @Size(max = 512) @Pattern(regexp = IMAGE) String> images
+    @NotNull @Size(max = 20) List<@NotBlank @Size(max = 512) @Pattern(regexp = IMAGE) String> images,
+    Boolean featured,
+    @Size(max = 20) List<@NotNull @Valid Attribute> attributes,
+    @Size(max = 20) List<@NotNull @Valid FormField> formFields
   ) {}
 
   record Row(
@@ -108,10 +132,13 @@ public class Models {
     String coverImage,
     String deliveryNote,
     String description,
+    String extraConfig,
     Source sourceType,
     Pricing pricingType,
     Delivery deliveryType,
     Status status,
+    boolean featured,
+    Instant priceSyncedAt,
     boolean favorite
   ) {}
 
@@ -130,6 +157,10 @@ public class Models {
       "skus",
       "images",
       "favorite",
+      "featured",
+      "attributes",
+      "formFields",
+      "priceSyncedAt",
       "purchasable",
       "unavailableReason",
     }
@@ -151,6 +182,10 @@ public class Models {
     List<Sku> skus,
     List<String> images,
     boolean favorite,
+    boolean featured,
+    List<Attribute> attributes,
+    List<FormField> formFields,
+    @Schema(nullable = true) Instant priceSyncedAt,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean purchasable,
     @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED) String unavailableReason
   ) {}

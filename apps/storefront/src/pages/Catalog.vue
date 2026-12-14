@@ -12,6 +12,10 @@ import {
   ApiError,
 } from "@shop/api-client";
 import { useShop, deliveries } from "../shop";
+import Icon from "../components/Icon.vue";
+import ChapterHeading from "../components/ChapterHeading.vue";
+import ServiceContacts from "../components/ServiceContacts.vue";
+import FeaturedCarousel from "../components/FeaturedCarousel.vue";
 import Cards from "../components/Cards.vue";
 const shop = useShop(),
   route = useRoute(),
@@ -20,15 +24,23 @@ const home = route.name === "home",
   services = route.name === "services",
   favorites = route.name === "favorites";
 const result = ref<Models["Page"]>(),
+  servicePicks = ref<Product[]>([]),
   featured = ref<Product[]>([]);
+const priority = ["ai-goods", "recharge", "services"];
+const rank = (slug: string) =>
+  priority.includes(slug) ? priority.indexOf(slug) : priority.length;
+const groups = computed(() =>
+  [...shop.groups].sort((a, b) => rank(a.slug) - rank(b.slug)),
+);
 const busy = ref(true),
-  error = ref(""),
-  copied = ref("");
+  error = ref("");
 const q = ref(""),
   category = ref(""),
   delivery = ref<Query["delivery"] | "">(""),
   sort = ref<Query["sort"]>("latest");
-const page = computed(() => Math.max(1, Math.floor(Number(route.query.page) || 1)));
+const page = computed(() =>
+  Math.max(1, Math.floor(Number(route.query.page) || 1)),
+);
 function filter(next = 1) {
   router.push({
     path: home ? "/products" : route.path,
@@ -41,28 +53,61 @@ function filter(next = 1) {
     },
   });
 }
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(shop.site!.wechat);
-    copied.value = "微信号已复制";
-  } catch {
-    copied.value = "请手动复制微信号";
-  }
+const filtered = computed(() =>
+  Boolean(
+    category.value ||
+    delivery.value ||
+    route.query.q ||
+    sort.value !== "latest",
+  ),
+);
+const steps = [
+  ["说明需求", "发来使用场景、参考样例和期望时间。"],
+  ["确认报价", "一起确定功能范围、交付清单与预算。"],
+  ["排期实施", "按约定节点查看进度，反馈调整意见。"],
+  ["验收交付", "逐项核对成果，接收文件与使用说明。"],
+];
+function choose(slug: string) {
+  category.value = slug;
+  filter();
+}
+const refresh = ref(0);
+if (favorites) {
+  watch(
+    () => ({
+      data: result.value,
+      count: result.value?.items.filter((item) => item.favorite).length,
+    }),
+    ({ data, count }, previous) => {
+      if (
+        busy.value ||
+        data !== previous.data ||
+        count === undefined ||
+        previous.count === undefined ||
+        count >= previous.count
+      )
+        return;
+      if (!count && page.value > 1) filter(page.value - 1);
+      else refresh.value++;
+    },
+  );
 }
 watch(
-  () => route.fullPath,
+  [() => route.fullPath, refresh],
   async (_, __, cleanup) => {
     let current = true;
     cleanup(() => (current = false));
     q.value = String(route.query.q || "");
     category.value = String(route.query.category || "");
-    delivery.value = String(route.query.delivery || "") as typeof delivery.value;
+    delivery.value = String(
+      route.query.delivery || "",
+    ) as typeof delivery.value;
     sort.value = (route.query.sort || "latest") as Query["sort"];
     busy.value = true;
     error.value = "";
-    const paging = { page: page.value, size: home ? 6 : 12 };
+    const paging = { page: page.value, size: 12 };
     try {
-      const [data, picks] = await Promise.all([
+      const [data, picks, custom] = await Promise.all([
         favorites
           ? read(api.GET("/api/v1/favorites", { params: { query: paging } }))
           : products({
@@ -73,17 +118,26 @@ watch(
               sort: sort.value,
               delivery: delivery.value || undefined,
             }),
+        home ? products({ featured: true, size: 6 }) : undefined,
         home ? products({ services: true, size: 3 }) : undefined,
       ]);
       if (current) {
         result.value = data;
-        featured.value = picks?.items || [];
+        // Share favorite state wherever a product appears on the homepage.
+        const byId = new Map(data.items.map((p) => [p.id, p]));
+        function shared(p: Product) {
+          if (!byId.has(p.id)) byId.set(p.id, p);
+          return byId.get(p.id)!;
+        }
+        featured.value = picks?.items.map(shared) || [];
+        servicePicks.value = custom?.items.map(shared) || [];
       }
     } catch (e) {
       if (!current) return;
-      if (e instanceof ApiError && e.status === 401)
+      if (e instanceof ApiError && e.status === 401) {
+        shop.user = {};
         router.replace({ name: "login", query: { redirect: route.fullPath } });
-      else error.value = message(e);
+      } else error.value = message(e);
     } finally {
       if (current) busy.value = false;
     }
@@ -92,65 +146,222 @@ watch(
 );
 </script>
 <template>
-  <section v-if="home" class="panel flex items-center justify-between">
-    <div class="space-y-5">
-      <img src="/avatar.jpg" alt="" class="size-14 rounded-full" />
-      <h1>网站开发与自动化服务</h1>
-      <p class="text-muted">从个人主页到 AI 助手，按你的工作方式定制。</p>
-      <div class="flex flex-wrap gap-3">
-        <RouterLink class="action primary" to="/services">定制咨询</RouterLink
-        ><RouterLink class="action" to="/products">浏览目录</RouterLink>
+  <section v-if="home" class="chapter featured-section">
+    <ChapterHeading
+      index="01"
+      label="FEATURED SPOTLIGHT"
+      title="精选推荐"
+      level="h1"
+    />
+    <p v-if="shop.site?.announcement" class="notice-bar">
+      {{ shop.site.announcement }}
+    </p>
+    <div
+      v-if="busy"
+      class="featured-loading animate-pulse"
+      role="status"
+      aria-label="正在加载精选推荐"
+    ></div>
+    <FeaturedCarousel v-else-if="featured.length" :items="featured" />
+    <p v-else class="featured-empty">{{ error || "暂无精选商品" }}</p>
+  </section>
+
+  <section class="chapter">
+    <ChapterHeading
+      v-if="home"
+      index="02"
+      label="DIGITAL &amp; RECHARGE CATALOG"
+      title="商品与官方代充"
+    >
+      <RouterLink class="section-hint" to="/products"
+        >查看全部 <Icon name="arrow-right"
+      /></RouterLink>
+    </ChapterHeading>
+    <template v-else-if="services">
+      <ChapterHeading
+        index="03"
+        label="CUSTOM SERVICES"
+        title="自营技术服务"
+        level="h1"
+      />
+      <p class="section-intro">
+        想搭建网站、连接现有工具，或把重复工作交给
+        AI？从一个具体场景开始，一起确定方案和报价。
+      </p>
+    </template>
+    <div v-else class="route-heading">
+      <p class="micro">
+        {{ favorites ? "SAVED ITEMS" : "DIGITAL & AI CATALOG" }}
+      </p>
+      <h1>{{ favorites ? "我的收藏" : "全部商品" }}</h1>
+    </div>
+    <form
+      v-if="!services && !favorites"
+      class="catalog-filters space-y-4"
+      @submit.prevent="filter()"
+    >
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          class="pill"
+          :aria-pressed="!category"
+          @click="choose('')"
+        >
+          全部
+        </button>
+        <button
+          v-for="c in groups"
+          :key="c.id"
+          type="button"
+          class="pill"
+          :aria-pressed="category === c.slug"
+          @click="choose(c.slug)"
+        >
+          {{ c.name }}
+        </button>
+      </div>
+      <div class="filter-controls">
+        <div class="field search-field">
+          <button aria-label="搜索"><Icon name="search" /></button>
+          <input
+            v-model="q"
+            maxlength="120"
+            placeholder="搜索商品"
+            aria-label="搜索商品"
+          />
+          <button
+            v-if="q"
+            type="button"
+            aria-label="清空搜索"
+            @click="
+              q = '';
+              filter();
+            "
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+        <label class="field"
+          ><select
+            v-model="delivery"
+            class="appearance-none text-xs"
+            aria-label="交付方式"
+            @change="filter()"
+          >
+            <option value="">全部交付方式</option>
+            <option v-for="(label, key) in deliveries" :key="key" :value="key">
+              {{ label }}
+            </option></select
+          ><Icon name="down"
+        /></label>
+        <label class="field"
+          ><select
+            v-model="sort"
+            class="appearance-none text-xs"
+            aria-label="排序"
+            @change="filter()"
+          >
+            <option value="latest">最新上架</option>
+            <option value="price_asc">价格从低到高</option>
+            <option value="price_desc">价格从高到低</option></select
+          ><Icon name="down"
+        /></label>
+      </div>
+      <div v-if="filtered" class="flex items-center gap-3 text-xs text-muted">
+        <span v-if="result && !busy">共 {{ result.total }} 项</span
+        ><RouterLink class="btn-ghost" :to="route.path"
+          ><Icon name="reset" />重置</RouterLink
+        >
+      </div>
+    </form>
+    <div
+      v-if="busy"
+      class="social-grid animate-pulse"
+      role="status"
+      aria-label="加载中"
+    >
+      <div v-for="i in 4" :key="i" class="panel space-y-4">
+        <div class="size-14 rounded-xl bg-line"></div>
+        <div class="h-5 w-2/3 rounded bg-line"></div>
+        <div class="h-14 rounded bg-line"></div>
       </div>
     </div>
-    <span class="mark hidden text-9xl sm:block" aria-hidden="true">H</span>
-  </section>
-  <template v-if="home && featured.length"
-    ><h2>01 / 自营服务精选</h2>
-    <Cards :items="featured"
-  /></template>
-  <h2 v-if="home">02 / 商品与工具</h2>
-  <h1 v-else>{{ favorites ? "我的收藏" : services ? "定制服务" : "全部商品" }}</h1>
-  <form v-if="!services && !favorites" class="flex flex-wrap gap-2" @submit.prevent="filter()">
-    <input v-model="q" type="search" maxlength="120" placeholder="搜索商品" aria-label="搜索商品" />
-    <select v-model="category" aria-label="分类" @change="filter()">
-      <option value="">全部分类</option>
-      <option v-for="c in shop.groups" :key="c.id" :value="c.slug">{{ c.name }}</option>
-    </select>
-    <select v-model="delivery" aria-label="交付方式" @change="filter()">
-      <option value="">全部交付方式</option>
-      <option v-for="(label, key) in deliveries" :key="key" :value="key">{{ label }}</option>
-    </select>
-    <select v-model="sort" aria-label="排序" @change="filter()">
-      <option value="latest">最新上架</option>
-      <option value="price_asc">价格从低到高</option>
-      <option value="price_desc">价格从高到低</option>
-    </select>
-    <button class="primary">搜索</button>
-  </form>
-  <div v-if="busy" class="grid-list animate-pulse" aria-label="加载中">
-    <div v-for="i in 3" :key="i" class="panel h-48"></div>
-  </div>
-  <p v-else-if="error" role="alert">{{ error }} <RouterLink to="/products">重置</RouterLink></p>
-  <template v-else-if="result">
-    <Cards v-if="result.items.length" :items="result.items" />
-    <p v-else>
-      {{ favorites ? "还没有收藏的商品" : "没有匹配的商品" }}
-      <RouterLink class="underline" to="/products">查看全部商品</RouterLink>
+    <p v-else-if="error" class="alert" role="alert">
+      {{ error }} <button class="underline" @click="router.go(0)">重试</button>
     </p>
-    <div v-if="!home && (page > 1 || result.total > result.size)" class="flex items-center gap-3">
-      <button :disabled="page <= 1" @click="filter(page - 1)">上一页</button>{{ page }} /
-      {{ Math.ceil(result.total / result.size) }}
-      <button :disabled="page * result.size >= result.total" @click="filter(page + 1)">下一页</button>
-    </div>
-  </template>
-  <section v-if="services && shop.site" class="panel space-y-4">
-    <h2>合作流程</h2>
-    <p>说明需求 → 确认范围与报价 → 排期实施 → 验收交付</p>
-    <div class="flex flex-wrap items-center gap-3">
-      <a class="action primary" :href="shop.contact('定制服务')">Telegram 咨询 ↗</a>
-      <button v-if="shop.site.wechat" @click="copy">复制微信 {{ shop.site.wechat }}</button
-      ><span role="status">{{ copied }}</span>
-      <a v-if="shop.site.email" :href="'mailto:' + shop.site.email">{{ shop.site.email }}</a>
-    </div>
+    <template v-else-if="result">
+      <Cards v-if="result.items.length" :items="result.items" />
+      <div v-else class="panel empty">
+        <Icon :name="favorites ? 'heart' : 'search'" />{{
+          favorites
+            ? "还没有收藏的商品"
+            : services
+              ? "暂无定制服务"
+              : "没有匹配的商品"
+        }}<RouterLink class="btn-secondary" to="/products"
+          >查看全部商品</RouterLink
+        >
+      </div>
+      <div
+        v-if="!home && (page > 1 || result.total > result.size)"
+        class="flex items-center justify-center gap-5 pt-6"
+      >
+        <button
+          class="btn-secondary round"
+          aria-label="上一页"
+          :disabled="page <= 1"
+          @click="filter(page - 1)"
+        >
+          <Icon name="arrow-left" />
+        </button>
+        <span class="font-mono"
+          >{{ page }} /
+          {{ Math.max(1, Math.ceil(result.total / result.size)) }}</span
+        >
+        <button
+          class="btn-secondary round"
+          aria-label="下一页"
+          :disabled="page * result.size >= result.total"
+          @click="filter(page + 1)"
+        >
+          <Icon name="arrow-right" />
+        </button>
+      </div>
+    </template>
   </section>
+
+  <section v-if="home && !busy && servicePicks.length" class="chapter">
+    <ChapterHeading index="03" label="CUSTOM SERVICES" title="自营技术服务">
+      <RouterLink class="section-hint" to="/services"
+        >查看合作流程 <Icon name="arrow-right"
+      /></RouterLink>
+    </ChapterHeading>
+    <Cards :items="servicePicks" />
+  </section>
+
+  <template v-if="services">
+    <section class="chapter">
+      <ChapterHeading index="04" label="PROJECT WORKFLOW" title="合作流程" />
+      <ol class="social-grid workflow-grid">
+        <li
+          v-for="([title, note], index) in steps"
+          :key="title"
+          class="social-card"
+        >
+          <div class="social-top card-number">
+            0{{ index + 1
+            }}<Icon :name="index === 3 ? 'check' : 'arrow-right'" />
+          </div>
+          <div class="social-body">
+            <h3>{{ title }}</h3>
+            <p>{{ note }}</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+    <section class="chapter">
+      <ChapterHeading index="05" label="CONTACT" title="联系我" />
+      <ServiceContacts />
+    </section>
+  </template>
 </template>

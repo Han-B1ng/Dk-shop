@@ -1,45 +1,57 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import { useShop } from "./shop";
+import { computed, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { message } from "@shop/api-client";
+import { useShop } from "./shop";
+import { useMotionBudget } from "./composables/useMotionBudget";
+import SiteFooter from "./components/SiteFooter.vue";
+import TopBar from "./components/TopBar.vue";
+import ToastMessage from "./components/ToastMessage.vue";
+
+const route = useRoute();
+const router = useRouter();
 const shop = useShop();
-const dark = ref(document.documentElement.dataset.theme === "dark");
-function toggle() {
-  dark.value = !dark.value;
-  const theme = dark.value ? "dark" : "light";
-  document.documentElement.dataset.theme = theme;
-  try {
-    localStorage.hanb1ng_shop_theme = theme;
-  } catch {}
-}
+const session = ref(0);
+const shell = ref<HTMLElement>();
+const viewKey = computed(() => route.path + session.value);
+const idle = useMotionBudget(shell);
+
 async function logout() {
   try {
     await shop.logout();
+    if (route.name === "favorites") await router.replace("/");
+    else session.value++;
   } catch (e) {
     shop.error = message(e);
   }
 }
 </script>
+
 <template>
-  <header class="sticky top-0 z-10 border-b border-line bg-base/90 backdrop-blur-md">
-    <nav class="wrap flex min-h-20 flex-wrap items-center gap-x-5 gap-y-2 py-3 text-sm">
-      <RouterLink class="mr-auto text-lg font-bold" to="/">{{
-        shop.site?.name || "Han_B1ng Shop"
-      }}</RouterLink>
-      <RouterLink to="/products">商品</RouterLink><RouterLink to="/services">服务</RouterLink>
-      <RouterLink to="/favorites">收藏</RouterLink>
-      <button @click="toggle">{{ dark ? "亮色" : "暗色" }}</button>
-      <button v-if="shop.user.username" @click="logout">{{ shop.user.username }} · 退出</button>
-      <RouterLink v-else to="/login">登录</RouterLink>
-      <a v-if="shop.site" :href="shop.site.homepage">个人主页 ↗</a>
-    </nav>
-  </header>
-  <main class="wrap space-y-7 py-8">
-    <p v-if="shop.error" role="alert">{{ shop.error }} <button @click="$router.go(0)">重试</button></p>
-    <p v-if="shop.site?.announcement" class="text-sm text-muted">{{ shop.site.announcement }}</p>
-    <RouterView :key="$route.path" />
-  </main>
-  <footer class="wrap border-t border-line py-8 text-sm text-muted">
-    交付范围与售后约定请在合作前确认。 <a :href="shop.site?.homepage">hanb1ng.com ↗</a>
-  </footer>
+  <div
+    ref="shell"
+    class="page-shell"
+    :class="{
+      'is-motion-idle': idle,
+      'has-mobile-dock': route.name === 'detail',
+    }"
+  >
+    <div class="atmosphere" aria-hidden="true"></div>
+    <TopBar @logout="logout" />
+    <main class="layout storefront-main">
+      <p v-if="shop.error" class="alert" role="alert">
+        {{ shop.error }}
+        <button class="underline" @click="router.go(0)">重试</button>
+      </p>
+      <p
+        v-if="route.name && route.name !== 'home' && shop.site?.announcement"
+        class="notice-bar"
+      >
+        {{ shop.site.announcement }}
+      </p>
+      <RouterView :key="viewKey" />
+    </main>
+    <SiteFooter />
+    <ToastMessage app />
+  </div>
 </template>

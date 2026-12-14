@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessage, ElMessageBox, ElTag } from "element-plus";
 import {
   api,
   ApiError,
@@ -53,9 +53,24 @@ async function load(n = page.value) {
   data.value = result;
   page.value = n;
 }
+const supplier = ref<Models["SupplierStatus"]>();
+const catalog = ref<Models["SupplierCatalogItem"][]>([]);
+async function loadSupplier() {
+  catalog.value = [];
+  supplier.value = await read(api.GET("/api/v1/admin/supplier/status"));
+  catalog.value = await read(api.GET("/api/v1/admin/supplier/catalog"));
+}
+async function syncSupplier() {
+  const result = await read(api.POST("/api/v1/admin/supplier/sync"));
+  ElMessage.success(
+    `获取 ${result.totalFetched} 款，新增 ${result.created} 款，更新 ${result.updated} 款，停用 ${result.deactivated} 款`,
+  );
+  await Promise.all([load(), loadSupplier(), categories().then((v) => (groups.value = v))]);
+}
 async function init() {
   const user = await profile();
   if (!user.admin) return;
+  tab.value = "products";
   admin.value = true;
   await Promise.all([
     load(),
@@ -80,7 +95,10 @@ function open(item?: Product) {
 }
 async function save(body: Models["ProductInput"]) {
   if (selected.value)
-    await api.PUT("/api/v1/admin/products/{id}", { params: { path: { id: selected.value.id } }, body });
+    await api.PUT("/api/v1/admin/products/{id}", {
+      params: { path: { id: selected.value.id } },
+      body,
+    });
   else await api.POST("/api/v1/admin/products", { body });
   editing.value = false;
   ElMessage.success("商品已保存");
@@ -138,7 +156,11 @@ async function saveSite() {
       />
       <el-button type="primary" native-type="submit" :loading="busy">登录后台</el-button>
     </form>
-    <el-tabs v-else v-model="tab">
+    <el-tabs
+      v-else
+      v-model="tab"
+      @tab-change="(name: string | number) => name === 'supplier' && run(loadSupplier)"
+    >
       <el-tab-pane label="商品" name="products">
         <form class="row" @submit.prevent="run(() => load(1))">
           <el-input v-model="q" placeholder="按名称或简介搜索" clearable />
@@ -149,6 +171,16 @@ async function saveSite() {
         <el-table :data="data?.items" row-key="id">
           <el-table-column prop="title" label="名称" min-width="150" />
           <el-table-column prop="slug" label="Slug" min-width="150" />
+          <el-table-column label="精选" width="76">
+            <template #default="{ row }"
+              ><el-tag v-if="row.featured" type="warning">精选</el-tag></template
+            >
+          </el-table-column>
+          <el-table-column label="来源" width="90">
+            <template #default="{ row }">{{
+              row.sourceType === "SELF" ? "自营" : "供应商"
+            }}</template>
+          </el-table-column>
           <el-table-column label="状态" width="110"
             ><template #default="{ row }">{{
               row.status === "PUBLISHED" ? "已上架" : row.status === "DRAFT" ? "草稿" : "已下架"
@@ -183,6 +215,50 @@ async function saveSite() {
             @close="editing = false"
           />
         </el-dialog>
+      </el-tab-pane>
+      <el-tab-pane label="供应商 API 同步" name="supplier">
+        <div class="row">
+          <el-button type="primary" :disabled="busy" @click="run(syncSupplier)"
+            >立即同步鸿宇商品与参考价</el-button
+          >
+          <el-button :loading="busy" @click="run(loadSupplier)">刷新状态与目录</el-button>
+        </div>
+        <div v-if="supplier" class="fields">
+          <span>当前模式 · {{ supplier.mode }}</span>
+          <span
+            >最近同步 ·
+            {{
+              supplier.lastSyncedAt ? new Date(supplier.lastSyncedAt).toLocaleString() : "尚未同步"
+            }}</span
+          >
+          <span>已同步商品 · {{ supplier.syncedCount }}</span>
+          <span>活跃商品 · {{ supplier.activeCount }}</span>
+        </div>
+        <h3>远端商品映射</h3>
+        <el-table
+          :data="catalog"
+          row-key="externalId"
+          :empty-text="busy ? '正在加载…' : '暂无远端商品'"
+        >
+          <el-table-column prop="externalId" label="远端 ID" width="105" />
+          <el-table-column prop="rawName" label="远端名称" min-width="190" />
+          <el-table-column prop="productKind" label="类型" width="120" />
+          <el-table-column label="参考价" width="110"
+            ><template #default="{ row }"
+              >¥{{ row.referencePrice.toFixed(2) }}</template
+            ></el-table-column
+          >
+          <el-table-column label="远端状态" width="95"
+            ><template #default="{ row }">{{
+              row.remoteActive ? "活跃" : "停用"
+            }}</template></el-table-column
+          >
+          <el-table-column label="本地商品" min-width="160"
+            ><template #default="{ row }">{{
+              row.mapped ? row.productSlug || row.productId : "未映射"
+            }}</template></el-table-column
+          >
+        </el-table>
       </el-tab-pane>
       <el-tab-pane label="分类" name="categories">
         <form class="row" @submit.prevent="run(saveGroup)">

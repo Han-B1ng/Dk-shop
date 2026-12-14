@@ -116,6 +116,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/supplier/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/products": {
         parameters: {
             query?: never;
@@ -276,6 +292,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/supplier/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/supplier/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/products/{slug}": {
         parameters: {
             query?: never;
@@ -309,6 +357,18 @@ export interface components {
             wechat: string;
             email: string;
         };
+        Attribute: {
+            label: string;
+            value: string;
+        };
+        FormField: {
+            key: string;
+            label: string;
+            type: string;
+            placeholder?: string | null;
+            required: boolean;
+            options: string[];
+        };
         ProductInput: {
             /** Format: int64 */
             categoryId: number;
@@ -329,6 +389,9 @@ export interface components {
             status: "DRAFT" | "PUBLISHED" | "UNPUBLISHED";
             skus: components["schemas"]["Sku"][];
             images: string[];
+            featured?: boolean;
+            attributes?: components["schemas"]["Attribute"][];
+            formFields?: components["schemas"]["FormField"][];
         };
         Sku: {
             name: string;
@@ -359,6 +422,11 @@ export interface components {
             skus: components["schemas"]["Sku"][];
             images: string[];
             favorite: boolean;
+            featured: boolean;
+            attributes: components["schemas"]["Attribute"][];
+            formFields: components["schemas"]["FormField"][];
+            /** Format: date-time */
+            priceSyncedAt: string | null;
             purchasable: boolean;
             unavailableReason: string | null;
         };
@@ -373,6 +441,18 @@ export interface components {
         Profile: {
             username?: string;
             admin?: boolean;
+        };
+        SyncResult: {
+            /** Format: int32 */
+            created: number;
+            /** Format: int32 */
+            updated: number;
+            /** Format: int32 */
+            deactivated: number;
+            /** Format: int32 */
+            totalFetched: number;
+            /** Format: date-time */
+            syncedAt: string;
         };
         Page: {
             items: components["schemas"]["ProductView"][];
@@ -391,6 +471,28 @@ export interface components {
         };
         Token: {
             token?: string;
+        };
+        SupplierStatus: {
+            supplierCode: string;
+            mode: string;
+            merchantConfigured: boolean;
+            /** Format: int64 */
+            syncedCount: number;
+            /** Format: int64 */
+            activeCount: number;
+            /** Format: date-time */
+            lastSyncedAt: string | null;
+        };
+        SupplierCatalogItem: {
+            externalId: string;
+            rawName: string;
+            productKind: string;
+            referencePrice: number;
+            mapped: boolean;
+            /** Format: int64 */
+            productId?: number | null;
+            productSlug?: string | null;
+            remoteActive: boolean;
         };
     };
     responses: never;
@@ -887,6 +989,53 @@ export interface operations {
             };
         };
     };
+    sync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SyncResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     adminProducts: {
         parameters: {
             query?: {
@@ -1092,6 +1241,7 @@ export interface operations {
                 q?: string;
                 delivery?: "MANUAL" | "CONTACT" | "DOWNLOAD" | "LICENSE_KEY" | "API";
                 services?: boolean;
+                featured?: boolean;
                 sort?: "latest" | "price_asc" | "price_desc";
                 page?: number;
                 size?: number;
@@ -1396,6 +1546,100 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["Token"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SupplierStatus"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    catalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["SupplierCatalogItem"][];
                 };
             };
             /** @description Bad Request */
