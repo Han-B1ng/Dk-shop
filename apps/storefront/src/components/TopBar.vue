@@ -7,7 +7,6 @@ import { useScrollHeader } from "../composables/useScrollHeader";
 import { useHeaderLight } from "../composables/useHeaderLight";
 import Icon from "./Icon.vue";
 
-defineEmits<{ logout: [] }>();
 const route = useRoute();
 const shop = useShop();
 const { dark, toggleTheme } = useTheme();
@@ -42,6 +41,8 @@ const identity = computed(() => {
       return "SHOP ORDERS";
     case "login":
     case "register":
+    case "reset-password":
+    case "account":
       return "SHOP ACCOUNT";
     default:
       return inSections.value ? "FEATURED & CATALOG" : "PERSONAL COMMERCE";
@@ -93,16 +94,15 @@ watch(() => route.fullPath, schedule, { flush: "post" });
           <Icon :key="String(dark)" :name="dark ? 'sun' : 'moon'" />
         </Transition>
       </button>
-      <button
+      <RouterLink
         v-if="shop.user.username"
         class="header-account"
-        type="button"
-        :title="shop.user.username + ' · 退出'"
-        :aria-label="shop.user.username + ' · 退出登录'"
-        @click="$emit('logout')"
+        :to="{ name: 'account' }"
+        aria-label="个人中心"
+        title="个人中心"
       >
-        <span>{{ shop.user.username }}</span><Icon name="logout" />
-      </button>
+        <span>{{ shop.user.username }}</span><Icon name="user" />
+      </RouterLink>
       <RouterLink v-else class="header-account" to="/login">登录</RouterLink>
       <a
         class="nav-share"

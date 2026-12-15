@@ -5,6 +5,8 @@ import App from "./App.vue";
 import Catalog from "./pages/Catalog.vue";
 import Detail from "./pages/Detail.vue";
 import Auth from "./pages/Auth.vue";
+import Account from "./pages/Account.vue";
+import Policy from "./pages/Policy.vue";
 import Checkout from "./pages/Checkout.vue";
 import Pay from "./pages/Pay.vue";
 import Orders from "./pages/Orders.vue";
@@ -30,34 +32,46 @@ const router = createRouter({
       path: "/checkout",
       name: "checkout",
       component: Checkout,
-      meta: { auth: true },
+      meta: { auth: true, simulatedOrder: true },
     },
     {
       path: "/pay/:orderNo",
       name: "pay",
       component: Pay,
-      meta: { auth: true },
+      meta: { auth: true, simulatedOrder: true },
     },
     {
       path: "/pay/:orderNo/result",
       name: "pay-result",
       component: Pay,
-      meta: { auth: true },
+      meta: { auth: true, simulatedOrder: true },
     },
     {
       path: "/orders",
       name: "orders",
       component: Orders,
-      meta: { auth: true },
+      meta: { auth: true, simulatedOrder: true },
     },
     {
       path: "/orders/:orderNo",
       name: "order-detail",
       component: OrderDetail,
-      meta: { auth: true },
+      meta: { auth: true, simulatedOrder: true },
     },
     { path: "/login", name: "login", component: Auth },
     { path: "/register", name: "register", component: Auth },
+    { path: "/reset-password", name: "reset-password", component: Auth },
+    {
+      path: "/account",
+      name: "account",
+      component: Account,
+      meta: { auth: true },
+    },
+    {
+      path: "/policies/:document(terms|privacy|after-sales)",
+      name: "policy",
+      component: Policy,
+    },
     { path: "/:pathMatch(.*)*", redirect: "/products" },
   ],
 });
@@ -65,8 +79,8 @@ const app = createApp(App).use(createPinia());
 const shop = useShop();
 router.beforeEach(async (to) => {
   await shop.init();
-  if (to.meta.auth && !shop.simulatedOrders) {
-    shop.notify("当前环境未启用模拟交易");
+  if (to.meta.simulatedOrder && !shop.simulatedOrders) {
+    shop.notify("商城当前仅开放浏览与咨询");
     return { name: "products" };
   }
   if ((to.meta.auth || to.name === "favorites") && !shop.user.username)

@@ -11,7 +11,7 @@ import {
   type Product,
   ApiError,
 } from "@shop/api-client";
-import { useShop, deliveries } from "../shop";
+import { useShop, deliveries, visibleProduct } from "../shop";
 import Icon from "../components/Icon.vue";
 import ChapterHeading from "../components/ChapterHeading.vue";
 import ServiceContacts from "../components/ServiceContacts.vue";
@@ -64,8 +64,7 @@ const filtered = computed(() =>
 const steps = [
   ["说明需求", "发来使用场景、参考样例和期望时间。"],
   ["确认报价", "一起确定功能范围、交付清单与预算。"],
-  ["排期实施", "按约定节点查看进度，反馈调整意见。"],
-  ["验收交付", "逐项核对成果，接收文件与使用说明。"],
+  ["沟通安排", "讨论排期、验收方式与后续支持。"],
 ];
 function choose(slug: string) {
   category.value = slug;
@@ -99,9 +98,9 @@ watch(
     cleanup(() => (current = false));
     q.value = String(route.query.q || "");
     category.value = String(route.query.category || "");
-    delivery.value = String(
-      route.query.delivery || "",
-    ) as typeof delivery.value;
+    delivery.value = shop.simulatedOrders
+      ? (String(route.query.delivery || "") as typeof delivery.value)
+      : "";
     sort.value = (route.query.sort || "latest") as Query["sort"];
     busy.value = true;
     error.value = "";
@@ -122,20 +121,21 @@ watch(
         home ? products({ services: true, size: 3 }) : undefined,
       ]);
       if (current) {
-        result.value = data;
+        const visible = (p: Product) => visibleProduct(p, shop.simulatedOrders);
+        result.value = { ...data, items: data.items.filter(visible) };
         // Share favorite state wherever a product appears on the homepage.
-        const byId = new Map(data.items.map((p) => [p.id, p]));
+        const byId = new Map(result.value.items.map((p) => [p.id, p]));
         function shared(p: Product) {
           if (!byId.has(p.id)) byId.set(p.id, p);
           return byId.get(p.id)!;
         }
-        featured.value = picks?.items.map(shared) || [];
-        servicePicks.value = custom?.items.map(shared) || [];
+        featured.value = picks?.items.filter(visible).map(shared) || [];
+        servicePicks.value = custom?.items.filter(visible).map(shared) || [];
       }
     } catch (e) {
       if (!current) return;
       if (e instanceof ApiError && e.status === 401) {
-        shop.user = {};
+        shop.clearSession();
         router.replace({ name: "login", query: { redirect: route.fullPath } });
       } else error.value = message(e);
     } finally {
@@ -153,8 +153,8 @@ watch(
       title="精选推荐"
       level="h1"
     />
-    <p v-if="shop.site?.announcement" class="notice-bar">
-      {{ shop.site.announcement }}
+    <p v-if="shop.announcement" class="notice-bar">
+      {{ shop.announcement }}
     </p>
     <div
       v-if="busy"
@@ -170,8 +170,8 @@ watch(
     <ChapterHeading
       v-if="home"
       index="02"
-      label="DIGITAL &amp; RECHARGE CATALOG"
-      title="商品与官方代充"
+      label="DIGITAL CATALOG"
+      title="商品目录"
     >
       <RouterLink class="section-hint" to="/products"
         >查看全部 <Icon name="arrow-right"
@@ -217,7 +217,11 @@ watch(
           :aria-pressed="category === c.slug"
           @click="choose(c.slug)"
         >
-          {{ c.name }}
+          {{
+            !shop.simulatedOrders && c.slug === "recharge"
+              ? "账号与订阅"
+              : c.name
+          }}
         </button>
       </div>
       <div class="filter-controls">
@@ -241,7 +245,7 @@ watch(
             <Icon name="close" />
           </button>
         </div>
-        <label class="field"
+        <label v-if="shop.simulatedOrders" class="field"
           ><select
             v-model="delivery"
             class="appearance-none text-xs"
@@ -268,7 +272,8 @@ watch(
         /></label>
       </div>
       <div v-if="filtered" class="flex items-center gap-3 text-xs text-muted">
-        <span v-if="result && !busy">共 {{ result.total }} 项</span
+        <span v-if="shop.simulatedOrders && result && !busy"
+          >共 {{ result.total }} 项</span
         ><RouterLink class="btn-ghost" :to="route.path"
           ><Icon name="reset" />重置</RouterLink
         >
@@ -315,8 +320,10 @@ watch(
           <Icon name="arrow-left" />
         </button>
         <span class="font-mono"
-          >{{ page }} /
-          {{ Math.max(1, Math.ceil(result.total / result.size)) }}</span
+          >{{ page
+          }}<template v-if="shop.simulatedOrders">
+            / {{ Math.max(1, Math.ceil(result.total / result.size)) }}</template
+          ></span
         >
         <button
           class="btn-secondary round"
@@ -350,7 +357,9 @@ watch(
         >
           <div class="social-top card-number">
             0{{ index + 1
-            }}<Icon :name="index === 3 ? 'check' : 'arrow-right'" />
+            }}<Icon
+              :name="index === steps.length - 1 ? 'check' : 'arrow-right'"
+            />
           </div>
           <div class="social-body">
             <h3>{{ title }}</h3>

@@ -89,3 +89,7 @@ Flyway V4 新增四张 PostgreSQL 表。V5 为 product_skus 增加 position_inde
 | test_license_codes | 测试码唯一，每笔订单最多绑定一条，used_at 标记实际分配时间 |
 
 订单快照独立于商品后续修改。模拟数据按明文保存，仅限本地测试。接入真实业务前需单独设计敏感数据加密、访问审计和保留期限。
+
+## M4-A
+
+V6 为 users 增加可空唯一邮箱和 auth_version。auth_email_codes 按邮箱与用途存放短期验证码摘要及失败次数，auth_code_limits 记录限速窗口，auth_sessions 记录设备、最近活跃时间和认证版本。修改密码时递增版本并撤销会话。生产镜像用专用 V2 初始化空目录，与开发示例库分开管理。

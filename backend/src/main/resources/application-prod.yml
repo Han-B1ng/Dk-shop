@@ -1,0 +1,10 @@
+server:
+  forward-headers-strategy: native
+  servlet.session.cookie.secure: true
+springdoc:
+  swagger-ui.enabled: false
+  api-docs.enabled: false
+shop:
+  auth.email-enabled: true
+  orders.enabled: false
+  supplier.sync-on-startup: false

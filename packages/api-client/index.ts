@@ -1,7 +1,9 @@
 import createClient from "openapi-fetch";
 import type { paths, components, operations } from "./schema";
 
-export type Models = components["schemas"];
+export type Models = components["schemas"] & {
+  Profile: { email?: string | null; emailAuthEnabled?: boolean };
+};
 export type Product = Models["ProductView"];
 export type Query = NonNullable<operations["products"]["parameters"]["query"]>;
 export const api = createClient<paths>({ credentials: "same-origin" });
@@ -39,10 +41,11 @@ export async function read<T>(
   if (data == null) throw Error("接口未返回数据");
   return data;
 }
-export async function login(body: Models["Credentials"]) {
+export async function login(body: Models["Login"]) {
   return read(api.POST("/api/v1/auth/login", { body }));
 }
-export const profile = () => read(api.GET("/api/v1/auth/me"));
+export const profile = (): Promise<Models["Profile"]> =>
+  read(api.GET("/api/v1/auth/me"));
 export const categories = () => read(api.GET("/api/v1/categories"));
 export const config = () => read(api.GET("/api/v1/site/config"));
 export const products = (query: Query) =>
@@ -65,7 +68,9 @@ const one = async (call: Promise<{ data?: Models["Order"] }>) =>
 export const orders = {
   async enabled() {
     try {
-      return await read(api.GET("/api/v1/site/simulated-orders", { cache: "no-store" }));
+      return await read(
+        api.GET("/api/v1/site/simulated-orders", { cache: "no-store" }),
+      );
     } catch {
       return false;
     }
@@ -101,5 +106,32 @@ export const orders = {
     read(api.GET("/api/v1/admin/inventory")) as Promise<InventoryItem[]>,
   async importCodes(body: Required<Models["AddCodes"]>) {
     await api.POST("/api/v1/admin/inventory", { body });
+  },
+};
+
+export type AccountSession = Required<Models["Device"]>;
+
+export const account = {
+  async sendCode(email: string, purpose: Models["CodeRequest"]["purpose"]) {
+    await api.POST("/api/v1/auth/code", { body: { email, purpose } });
+  },
+  async register(body: Models["Registration"]) {
+    await api.POST("/api/v1/auth/register", { body });
+  },
+  async reset(body: Models["Reset"]) {
+    await api.POST("/api/v1/auth/reset", { body });
+  },
+  async changePassword(body: Models["PasswordChange"]) {
+    await api.POST("/api/v1/account/password", { body });
+  },
+  async sessions(): Promise<AccountSession[]> {
+    return (await read(
+      api.GET("/api/v1/account/sessions", { cache: "no-store" }),
+    )) as AccountSession[];
+  },
+  async revoke(id: string) {
+    await api.DELETE("/api/v1/account/sessions/{id}", {
+      params: { path: { id } },
+    });
   },
 };

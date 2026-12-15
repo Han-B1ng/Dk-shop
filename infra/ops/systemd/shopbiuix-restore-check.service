@@ -1,0 +1,9 @@
+[Unit]
+Description=Restore and validate a shopbiuix backup in isolation
+OnFailure=shopbiuix-alert@%n.service
+
+[Service]
+Type=oneshot
+User=shopdeploy
+ExecStart=/opt/shopbiuix/bin/verify-restore.sh
+TimeoutStartSec=45min

@@ -1,0 +1,14 @@
+shop.hanb1ng.com {
+	# Bind only the ECS interface. Tailscale owns a separate HTTPS listener.
+	bind {$SHOP_BIND_IP:172.27.32.147}
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:18180
+
+	log {
+		output file /var/log/caddy/shop.hanb1ng.com.access.log {
+			roll_size 10MiB
+			roll_keep 5
+			roll_keep_for 168h
+		}
+	}
+}

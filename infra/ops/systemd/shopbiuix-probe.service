@@ -1,0 +1,8 @@
+[Unit]
+Description=Check the public shopbiuix storefront, admin and API
+OnFailure=shopbiuix-alert@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/shopbiuix/bin/probe.sh
+TimeoutStartSec=4min

@@ -52,3 +52,19 @@
 | POST | /admin/inventory | 管理员传 slug、skuName、codes，单次最多 100 条测试码 |
 
 订单 status、支付 paymentStatus 和交付 deliveryStatus 分开判断。PAID 与 UNKNOWN 同时出现时，用户无需再次支付。模拟支付接口使用登录会话，不能作为第三方支付回调接口。
+
+## M4-A 邮箱与会话
+
+沿用会话和 CSRF。GET /auth/me 返回 username、admin、email 和 emailAuthEnabled。游客也可查询是否启用邮箱验证。正式环境强制开启验证。
+
+| 请求 | 用途 |
+|---|---|
+| POST /auth/code | email、purpose。用途为 REGISTER、RESET 或 ADMIN_LOGIN。有效格式的请求统一返回 204，不能据此判断邮件已送达 |
+| POST /auth/register | username、password、email、code |
+| POST /auth/login | username、password。管理员另传 code |
+| POST /auth/reset | email、code、newPassword，仅普通用户 |
+| POST /account/password | currentPassword、newPassword。修改或找回密码后全部会话失效 |
+| GET /account/sessions | 当前账号的设备描述、最近活跃时间、会话标识和当前设备标记 |
+| DELETE /account/sessions/{id} | 撤销本人会话，标识与浏览器 Cookie 分离 |
+
+验证码有效期 10 分钟，最多尝试 5 次。同一邮箱两次申请至少间隔 60 秒，包含跨用途请求。原有无邮箱账户暂时仅支持凭原密码登录和改密。

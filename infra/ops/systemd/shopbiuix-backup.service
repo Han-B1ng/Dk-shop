@@ -1,0 +1,9 @@
+[Unit]
+Description=Create a shopbiuix PostgreSQL logical backup
+OnFailure=shopbiuix-alert@%n.service
+
+[Service]
+Type=oneshot
+User=shopdeploy
+ExecStart=/opt/shopbiuix/bin/backup.sh
+TimeoutStartSec=30min

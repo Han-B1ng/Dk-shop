@@ -1,0 +1,94 @@
+name: shopbiuix-prod
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: ${SHOP_POSTGRES_IMAGE:?set a pinned PostgreSQL 17 image}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: ${SHOP_DB_PASSWORD:?set SHOP_DB_PASSWORD}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    volumes:
+      - pg17:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "shop", "-d", "shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 256m
+    logging: *logging
+
+  backend:
+    image: ${SHOP_BACKEND_IMAGE:?load a release manifest}
+    restart: unless-stopped
+    command: ["--shop.supplier.hongyu.base-url=http://127.0.0.1:1"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_ADDRESS: 0.0.0.0
+      SHOP_PORT: "18080"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shop
+      SHOP_DB_PASSWORD: ${SHOP_DB_PASSWORD:?set SHOP_DB_PASSWORD}
+      SHOP_ADMIN_EMAIL: ${SHOP_ADMIN_EMAIL:?set SHOP_ADMIN_EMAIL}
+      SHOP_ADMIN_PASSWORD: ${SHOP_ADMIN_PASSWORD:?set SHOP_ADMIN_PASSWORD}
+      SHOP_AUTH_CODE_KEY: ${SHOP_AUTH_CODE_KEY:-}
+      SHOP_MAIL_HOST: ${SHOP_MAIL_HOST:?set SHOP_MAIL_HOST}
+      SHOP_MAIL_PORT: ${SHOP_MAIL_PORT:-587}
+      SHOP_MAIL_USERNAME: ${SHOP_MAIL_USERNAME:-}
+      SHOP_MAIL_PASSWORD: ${SHOP_MAIL_PASSWORD:-}
+      SHOP_MAIL_FROM: ${SHOP_MAIL_FROM:?set SHOP_MAIL_FROM}
+      SHOP_MAIL_STARTTLS: ${SHOP_MAIL_STARTTLS:-true}
+      SHOP_MAIL_SSL: ${SHOP_MAIL_SSL:-false}
+      SHOP_SIMULATED_ORDERS: "false"
+      SHOP_SUPPLIER_SYNC_ON_STARTUP: "false"
+      MALL_APP_ID: ""
+      MALL_APP_KEY: ""
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "false"
+      SPRINGDOC_API_DOCS_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: -Xms64m -Xmx192m -XX:+ExitOnOutOfMemoryError
+    networks: [data, app]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "4", "http://127.0.0.1:18080/api/v1/categories"]
+      interval: 10s
+      timeout: 5s
+      start_period: 35s
+      retries: 8
+    mem_limit: 384m
+    logging: *logging
+
+  web:
+    image: ${SHOP_WEB_IMAGE:?load a release manifest}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18180:8080"
+    networks: [app]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ && wget -q -O /dev/null http://127.0.0.1:8080/admin/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    mem_limit: 64m
+    logging: *logging
+
+networks:
+  data:
+    internal: true
+  # SMTP uses this bridge. Only the web service publishes a host port.
+  app: {}
+
+volumes:
+  pg17:

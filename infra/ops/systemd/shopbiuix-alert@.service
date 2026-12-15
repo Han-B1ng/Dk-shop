@@ -1,0 +1,8 @@
+[Unit]
+Description=Send a shopbiuix alert for %i
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/shopbiuix/alert.env
+ExecStart=/opt/shopbiuix/bin/alert.sh %i
+TimeoutStartSec=45s

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import type { Product } from "@shop/api-client";
+import { productTitle, useShop } from "../shop";
 import Icon from "./Icon.vue";
 import Spotlight from "./Spotlight.vue";
 
 const props = defineProps<{ items: Product[] }>();
+const shop = useShop();
 const track = ref<HTMLElement>();
 const current = ref(0);
 
@@ -56,7 +58,7 @@ function goTo(index: number) {
           v-for="(product, index) in items"
           :key="product.id"
           type="button"
-          :aria-label="'切换到 ' + product.title"
+          :aria-label="'切换到 ' + productTitle(product, shop.simulatedOrders)"
           :aria-current="index === current ? 'true' : undefined"
           @click="goTo(index)"
         ></button>

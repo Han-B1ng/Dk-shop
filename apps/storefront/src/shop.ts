@@ -1,6 +1,6 @@
 import { useRouter } from "vue-router";
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import {
   ApiError,
   orders,
@@ -37,45 +37,51 @@ export const useShop = defineStore("shop", () => {
       notify("复制失败，请手动复制" + label);
     }
   }
-  let ready = false;
-  async function init() {
-    if (ready) return;
-    try {
-      [site.value, user.value, groups.value, simulatedOrders.value] = await Promise.all([
-        config(),
-        profile(),
-        categories(),
-        orders.enabled(),
+  const announcement = computed(() => {
+    if (!simulatedOrders.value)
+      return "商城开放商品展示与私信咨询，暂未开通在线交易。";
+    const configured = site.value?.announcement;
+    return configured === "本地示例 · 仅开放咨询，暂未开通在线交易"
+      ? "本地模拟交易 · 仅使用测试信息，不扣款、不实际发货"
+      : configured;
+  });
+  let initialization: Promise<void> | undefined;
+  function init() {
+    return (initialization ??= (async () => {
+      const results = await Promise.allSettled([
+        config().then((value) => (site.value = value)),
+        profile().then((value) => (user.value = value)),
+        categories().then((value) => (groups.value = value)),
+        orders.enabled().then((value) => (simulatedOrders.value = value)),
       ]);
-      if (simulatedOrders.value && site.value.announcement === "本地示例 · 仅开放咨询，暂未开通在线交易") {
-        site.value.announcement = "本地模拟交易 · 仅使用测试信息，不扣款、不实际发货";
-      }
-      ready = true;
-      error.value = "";
-    } catch (e) {
-      error.value = message(e);
-    }
+      const failed = results.find((result) => result.status === "rejected");
+      error.value = failed ? message(failed.reason) : "";
+      if (failed) initialization = undefined;
+    })());
+  }
+  function clearSession() {
+    user.value = { emailAuthEnabled: user.value.emailAuthEnabled };
+    checkout.value = undefined;
   }
   async function logout() {
     await api.POST("/api/v1/auth/logout");
-    user.value = {};
-    checkout.value = undefined;
+    clearSession();
     notify("已退出登录");
   }
   function contact(title: string) {
-    return (
-      site.value?.telegram +
-      "?text=" +
-      encodeURIComponent("你好，我想咨询「" + title + "」。")
-    );
+    const url = new URL(site.value?.telegram || "https://t.me/HAN_B1NG");
+    url.searchParams.set("text", "你好，我想咨询「" + title + "」。");
+    return url.href;
   }
   return {
     site,
+    announcement,
     user,
     groups,
     error,
     init,
     logout,
+    clearSession,
     contact,
     toast,
     notify,
@@ -92,16 +98,43 @@ export const deliveries = {
   DOWNLOAD: "下载交付",
   LICENSE_KEY: "卡密交付",
 };
-export function price(p: Product, index?: number) {
+export function visibleProduct(p: Product, simulatedOrders: boolean) {
+  return (
+    simulatedOrders ||
+    (!["sample-template", "mock-api", "api-smoke"].includes(p.slug) &&
+      !p.slug.startsWith("m3-"))
+  );
+}
+
+export function productTitle(p: Product, simulatedOrders: boolean) {
+  if (simulatedOrders || p.sourceType !== "SUPPLIER") return p.title;
+  return (
+    p.title
+      .replace(
+        /官方|自动发货|自动发卡|即时交付|秒发|自助充值|充值|直充|代充/g,
+        "",
+      )
+      .trim() || "数字商品"
+  );
+}
+
+export function productSummary(p: Product, simulatedOrders: boolean) {
+  return !simulatedOrders && p.sourceType === "SUPPLIER"
+    ? "第三方数字商品 · 可私信了解规格与报价"
+    : p.summary;
+}
+
+export function price(p: Product, index?: number, simulatedOrders = true) {
   if (p.pricingType === "CUSTOM") return "按需求报价";
-  if (p.pricingType === "FREE" && p.purchasable) return "免费获取";
-  if (!p.skus.length) return "暂未开放购买";
+  if (simulatedOrders && p.pricingType === "FREE" && p.purchasable)
+    return "免费获取";
+  if (!p.skus.length) return simulatedOrders ? "暂未开放购买" : "咨询报价";
   const value =
     index === undefined
       ? Math.min(...p.skus.map((s) => s.price))
       : p.skus[index].price;
   return (
-    (p.purchasable ? "" : "参考价 ") +
+    (simulatedOrders && p.purchasable ? "" : "参考价 ") +
     "¥" +
     value.toFixed(2) +
     (index === undefined && p.skus.length > 1 ? " 起" : "")
@@ -129,7 +162,7 @@ export function useFavorite() {
       shop.notify(p.favorite ? "已加入收藏" : "已取消收藏");
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
-        shop.user = {};
+        shop.clearSession();
         return login();
       }
       shop.notify(message(e));

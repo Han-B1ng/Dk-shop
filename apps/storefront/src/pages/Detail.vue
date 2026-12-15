@@ -2,7 +2,16 @@
 import { ref, onMounted, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api, read, message, ApiError, type Product } from "@shop/api-client";
-import { useShop, useFavorite, price, deliveries, syncTime } from "../shop";
+import {
+  useShop,
+  useFavorite,
+  price,
+  deliveries,
+  syncTime,
+  visibleProduct,
+  productTitle,
+  productSummary,
+} from "../shop";
 import { canPurchase, testNotice, yuan } from "../order-flow";
 import Icon from "../components/Icon.vue";
 import StatusBadge from "../components/StatusBadge.vue";
@@ -17,23 +26,39 @@ const p = ref<Product>(),
   failed = ref(new Set<string>());
 const params = { path: { slug: String(route.params.slug) } };
 const sku = computed(() => p.value?.skus[index.value]);
+const note = ref("");
 const draftFields = ref<Record<string, string>>({});
 const purchasable = computed(
-  () => !!(shop.simulatedOrders && p.value && sku.value && canPurchase(p.value, sku.value)),
+  () =>
+    !!(
+      shop.simulatedOrders &&
+      p.value &&
+      sku.value &&
+      canPurchase(p.value, sku.value)
+    ),
 );
 onMounted(async () => {
   try {
     const data = await read(api.GET("/api/v1/products/{slug}", { params }));
+    if (!visibleProduct(data, shop.simulatedOrders)) {
+      error.value = "商品不存在或已下架";
+      return;
+    }
     p.value = data;
-    const draft = shop.checkout?.slug === data.slug ? shop.checkout : undefined;
+    const draft =
+      shop.simulatedOrders && shop.checkout?.slug === data.slug
+        ? shop.checkout
+        : undefined;
     const previous = data.skus.findIndex((s) => s.name === draft?.skuName);
     index.value =
       previous >= 0
         ? previous
-        : Math.max(
-            0,
-            data.skus.findIndex((s) => s.stock > 0),
-          );
+        : shop.simulatedOrders
+          ? Math.max(
+              0,
+              data.skus.findIndex((s) => s.stock > 0),
+            )
+          : 0;
     draftFields.value = Object.fromEntries(
       (data.formFields || []).map(({ key }) => [key, draft?.fields[key] ?? ""]),
     );
@@ -55,7 +80,8 @@ const images = computed(() => [
 const amount = computed(() =>
   purchasable.value && sku.value
     ? yuan(sku.value.price)
-    : p.value && price(p.value, sku.value ? index.value : undefined),
+    : p.value &&
+      price(p.value, sku.value ? index.value : undefined, shop.simulatedOrders),
 );
 const source = computed(() =>
   p.value?.sourceType === "SELF" ? "自营" : "第三方",
@@ -118,24 +144,28 @@ function checkout() {
 }
 function inquire(action: "telegram" | "copy") {
   if (!p.value) return;
-  const values = validatedFields(p.value);
-  if (!values) return;
-  const lines = ["你好，我想咨询以下商品", "商品：" + p.value.title];
+  const lines = [
+    "你好，我想咨询以下商品",
+    "商品：" + productTitle(p.value, shop.simulatedOrders),
+  ];
   if (sku.value) lines.push("规格：" + sku.value.name);
-  lines.push("参考价：" + amount.value?.replace(/^参考价 /, ""));
-  for (const field of p.value.formFields || []) {
-    if (values[field.key]) lines.push(field.label + "：" + values[field.key]);
+  if (shop.simulatedOrders) {
+    const values = validatedFields(p.value);
+    if (!values) return;
+    for (const field of p.value.formFields || []) {
+      if (values[field.key]) lines.push(field.label + "：" + values[field.key]);
+    }
+  } else if (note.value.trim()) {
+    lines.push("需求：" + note.value.trim());
   }
   const draft = lines.join("\n");
   if (action === "copy") return shop.copy(draft, "需求单");
-  if (shop.site?.telegram) {
-    const url = new URL(shop.site.telegram);
-    url.searchParams.set("text", draft);
-    window.location.assign(url.href);
-  }
+  const url = new URL(shop.site?.telegram || "https://t.me/HAN_B1NG");
+  url.searchParams.set("text", draft);
+  window.location.assign(url.href);
 }
 const warning = computed(() => {
-  if (purchasable.value) return "";
+  if (!shop.simulatedOrders || purchasable.value) return "";
   if (sku.value && sku.value.stock <= 0)
     return "当前规格缺货，可咨询补货时间。";
   if (p.value?.unavailableReason) return p.value.unavailableReason;
@@ -155,7 +185,10 @@ function copyLink() {
       ><Icon name="arrow-left" />全部商品</RouterLink
     >
     <template v-if="p">
-      / <span class="truncate text-ink">{{ p.title }}</span></template
+      /
+      <span class="truncate text-ink">{{
+        productTitle(p, shop.simulatedOrders)
+      }}</span></template
     >
   </nav>
   <div v-if="error" class="panel empty" role="alert">
@@ -187,7 +220,13 @@ function copyLink() {
           />
         </button>
       </div>
-      <dl v-if="p.attributes?.length" class="panel grid grid-cols-2 gap-5">
+      <dl
+        v-if="
+          p.attributes?.length &&
+          (shop.simulatedOrders || p.sourceType === 'SELF')
+        "
+        class="panel grid grid-cols-2 gap-5"
+      >
         <div v-for="attr in p.attributes" :key="attr.label" class="space-y-1">
           <dt class="text-xs text-muted">{{ attr.label }}</dt>
           <dd class="font-semibold">{{ attr.value }}</dd>
@@ -209,8 +248,10 @@ function copyLink() {
           <Icon name="copy" />
         </button>
       </div>
-      <h1 class="text-3xl">{{ p.title }}</h1>
-      <p class="leading-6 text-muted">{{ p.summary }}</p>
+      <h1 class="text-3xl">{{ productTitle(p, shop.simulatedOrders) }}</h1>
+      <p class="leading-6 text-muted">
+        {{ productSummary(p, shop.simulatedOrders) }}
+      </p>
       <p class="price border-t border-line pt-5 text-3xl" aria-live="polite">
         {{ amount }}
       </p>
@@ -237,13 +278,15 @@ function copyLink() {
             /></span>
             <span class="flex flex-wrap justify-between gap-1 text-xs"
               ><span class="price">{{
-                p.pricingType === "CUSTOM"
-                  ? "按需求报价"
-                  : "¥" + s.price.toFixed(2)
+                shop.simulatedOrders && p.pricingType !== "CUSTOM"
+                  ? "¥" + s.price.toFixed(2)
+                  : price(p, i, shop.simulatedOrders)
               }}</span
-              ><span :class="s.stock > 0 ? 'text-muted' : 'text-danger'">{{
-                s.stock > 0 ? "现货" : "缺货"
-              }}</span></span
+              ><span
+                v-if="shop.simulatedOrders"
+                :class="s.stock > 0 ? 'text-muted' : 'text-danger'"
+                >{{ s.stock > 0 ? "现货" : "缺货" }}</span
+              ></span
             >
           </button>
         </div>
@@ -256,11 +299,11 @@ function copyLink() {
         <Icon name="info" />{{ warning }}
       </p>
       <fieldset
-        v-if="p.formFields?.length"
+        v-if="shop.simulatedOrders && p.formFields?.length"
         ref="fields"
         class="min-w-0 space-y-4 border-t border-line pt-4"
       >
-        <legend class="pr-3 font-semibold">填写充值 / 交付信息</legend>
+        <legend class="pr-3 font-semibold">填写测试交付信息</legend>
         <label
           v-for="field in p.formFields"
           :key="field.key"
@@ -316,6 +359,20 @@ function copyLink() {
           }}请勿填写密码或验证码。
         </p>
       </fieldset>
+      <label v-if="!shop.simulatedOrders" class="grid gap-2">
+        需求说明（选填）
+        <textarea
+          v-model="note"
+          class="field w-full py-3"
+          rows="3"
+          maxlength="500"
+          placeholder="说明用途或想确认的问题"
+        ></textarea>
+        <span class="text-xs leading-5 text-muted">
+          需求会带入 Telegram
+          聊天草稿，由你确认后发送。请勿填写账号凭据、密码或验证码。
+        </span>
+      </label>
       <p v-if="purchasable" class="text-xs leading-5 text-muted">
         {{ testNotice }}
       </p>
@@ -323,11 +380,7 @@ function copyLink() {
         <button v-if="purchasable" class="btn-primary" @click="checkout">
           模拟购买<Icon name="arrow-right" />
         </button>
-        <button
-          v-else-if="shop.site?.telegram"
-          class="btn-primary"
-          @click="inquire('telegram')"
-        >
+        <button v-else class="btn-primary" @click="inquire('telegram')">
           <Icon name="telegram" />Telegram 咨询<Icon name="arrow-up-right" />
         </button>
         <button
@@ -358,12 +411,22 @@ function copyLink() {
       <section>
         <h2><span class="micro">01 /</span> 详细介绍</h2>
         <p class="mt-3 whitespace-pre-wrap text-muted">
-          {{ p.description || p.summary }}
+          {{
+            !shop.simulatedOrders && p.sourceType === "SUPPLIER"
+              ? "请在咨询时告知所选规格与用途，以便确认适用条件、费用和后续安排。"
+              : p.description || p.summary
+          }}
         </p>
       </section>
       <section class="border-t border-line pt-6">
-        <h2><span class="micro">02 /</span> 交付与履约流程</h2>
-        <p class="my-4 rounded-lg border border-line bg-panel p-4">
+        <h2>
+          <span class="micro">02 /</span>
+          {{ shop.simulatedOrders ? "交付流程" : "咨询流程" }}
+        </h2>
+        <p
+          v-if="shop.simulatedOrders"
+          class="my-4 rounded-lg border border-line bg-panel p-4"
+        >
           {{ deliveries[p.deliveryType] }} ·
           {{
             purchasable
@@ -379,16 +442,20 @@ function copyLink() {
           <li>确认订单后选择模拟支付场景。</li>
           <li>在订单详情查看模拟交付进度和结果。</li>
         </ol>
-        <ol v-else class="list-inside list-decimal space-y-2 text-muted">
+        <ol v-else class="mt-3 list-inside list-decimal space-y-2 text-muted">
           <li>发送商品名称与所选规格，说明用途。</li>
-          <li>确认费用、交付方式和预计时间。</li>
-          <li>按约定接收交付内容，核对清单并验收。</li>
+          <li>私信沟通适用条件、报价及后续安排。</li>
         </ol>
       </section>
       <section class="border-t border-line pt-6">
         <h2><span class="micro">03 /</span> 合作与售后须知</h2>
         <p class="mt-3 text-muted">
-          合作前请确认使用权限、验收标准、售后期限和退款条件。如遇问题，请保留交付记录并联系我。
+          如需了解支持范围或反馈问题，请查看
+          <RouterLink
+            class="underline"
+            :to="{ name: 'policy', params: { document: 'after-sales' } }"
+            >售后说明</RouterLink
+          >。
         </p>
       </section>
     </div>
@@ -396,7 +463,9 @@ function copyLink() {
       class="dock fixed inset-x-0 bottom-0 z-20 flex items-center gap-2 border-t border-line px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden"
     >
       <div class="mr-auto min-w-0">
-        <p class="truncate text-xs text-muted">{{ sku?.name || p.title }}</p>
+        <p class="truncate text-xs text-muted">
+          {{ sku?.name || productTitle(p, shop.simulatedOrders) }}
+        </p>
         <p class="price">{{ amount }}</p>
       </div>
       <button
@@ -419,11 +488,7 @@ function copyLink() {
       <button v-if="purchasable" class="btn-primary" @click="checkout">
         模拟购买<Icon name="arrow-right" />
       </button>
-      <button
-        v-else-if="shop.site?.telegram"
-        class="btn-primary"
-        @click="inquire('telegram')"
-      >
+      <button v-else class="btn-primary" @click="inquire('telegram')">
         <Icon name="telegram" />私信咨询
       </button>
     </div>

@@ -25,3 +25,16 @@ shop:
       base-url: https://hongyuhub.com
       app-id: ${MALL_APP_ID:}
       app-key: ${MALL_APP_KEY:}
+  auth:
+    email-enabled: ${SHOP_EMAIL_AUTH_ENABLED:false}
+    admin-email: ${SHOP_ADMIN_EMAIL:}
+    admin-password: ${SHOP_ADMIN_PASSWORD:}
+    code-key: ${SHOP_AUTH_CODE_KEY:}
+  mail:
+    host: ${SHOP_MAIL_HOST:}
+    port: ${SHOP_MAIL_PORT:587}
+    username: ${SHOP_MAIL_USERNAME:}
+    password: ${SHOP_MAIL_PASSWORD:}
+    from: ${SHOP_MAIL_FROM:}
+    starttls: ${SHOP_MAIL_STARTTLS:true}
+    ssl: ${SHOP_MAIL_SSL:false}

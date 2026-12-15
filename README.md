@@ -42,7 +42,7 @@ mvn -f backend/pom.xml spring-boot:run
 
 ```sh
 npm ci
-npm run generate  # 后端接口变更时重新生成已纳入版本管理的类型
+npm run generate  # 生成完整类型前，本地后端需设置 SHOP_SIMULATED_ORDERS=true 并重启，使用隔离开发库
 npm run build     # 两个前端的类型检查及生产构建
 npm run storefront
 # 另一个终端
@@ -74,3 +74,13 @@ M3_DISPOSABLE=yes SHOP_PORT=28089 node scripts/m3-smoke.mjs
 ```
 
 详见 [交易接口](docs/API.md#M3) 和 [交易数据表](docs/DATABASE.md#M3)。此阶段没有真实支付、供应商采购或退款。
+
+## M4-A 公开展示与邮箱账户
+
+本地测试邮箱时使用独立开发库，设置 `SHOP_EMAIL_AUTH_ENABLED=true`、`SHOP_SIMULATED_ORDERS=false`、`SHOP_SUPPLIER_SYNC_ON_STARTUP=false`。把 `SHOP_MAIL_HOST`、`SHOP_MAIL_PORT`、`SHOP_MAIL_FROM` 指向本地测试邮件服务，并设置测试用的 `SHOP_ADMIN_EMAIL`。默认启用 STARTTLS。不要把生产 SMTP 凭据放入项目。管理员邮箱登录与普通注册分别使用不同用途的验证码。
+
+生产使用 [部署手册](docs/DEPLOYMENT.md) 中的独立镜像与新数据库。正式发信、商品和服务上架、协议审核、域名切流、外部告警都需要单独核验。生产没有模拟收银台。用下列只读检查验证本地生产容器的前台、后台、接口与会话设置。
+
+```sh
+node scripts/m4a-check.mjs http://127.0.0.1:18180
+```

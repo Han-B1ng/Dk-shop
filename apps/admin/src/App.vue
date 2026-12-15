@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox, ElTag } from "element-plus";
 import {
+  account,
   api,
   ApiError,
   orders,
@@ -16,7 +17,29 @@ import {
 } from "@shop/api-client";
 import ProductForm from "./ProductForm.vue";
 import OrderManagement from "./OrderManagement.vue";
-const credentials = reactive({ username: "", password: "" });
+const credentials = reactive({
+  username: "",
+  password: "",
+  email: "",
+  code: "",
+});
+const emailAuth = ref<boolean>();
+const emailInput = ref<{ input?: HTMLInputElement }>();
+const sentTo = ref("");
+const codeStatus = ref("");
+function editEmail() {
+  sentTo.value = "";
+  credentials.code = "";
+  codeStatus.value = "";
+}
+async function sendAdminCode() {
+  if (!emailAuth.value || !emailInput.value?.input?.reportValidity()) return;
+  const email = credentials.email.trim();
+  await account.sendCode(email, "ADMIN_LOGIN");
+  if (credentials.email.trim() !== email) return;
+  sentTo.value = email;
+  codeStatus.value = "若该邮箱可用于后台登录，验证码将发送至该邮箱。";
+}
 const simulatedOrders = ref(false);
 const admin = ref(false),
   busy = ref(false),
@@ -75,6 +98,7 @@ async function syncSupplier() {
 }
 async function init() {
   const user = await profile();
+  emailAuth.value = user.emailAuthEnabled === true;
   if (!user.admin) return;
   tab.value = "products";
   admin.value = true;
@@ -87,8 +111,17 @@ async function init() {
 }
 onMounted(() => run(init));
 async function signIn() {
-  const user = await login(credentials);
+  const { username, password, email, code } = credentials;
+  if (emailAuth.value && sentTo.value !== email.trim()) {
+    throw Error("请先为当前管理员邮箱获取验证码");
+  }
+  const user = await login({
+    username,
+    password,
+    ...(emailAuth.value ? { code: code.trim() } : {}),
+  });
   credentials.password = "";
+  editEmail();
   if (!user.admin) throw Error("当前账号没有管理员权限");
   await init();
 }
@@ -147,7 +180,11 @@ async function saveSite() {
       <h1>商店管理</h1>
       <el-button v-if="admin" @click="run(logout)">退出</el-button>
     </header>
-    <form v-if="!admin" class="editor login" @submit.prevent="run(signIn)">
+    <div v-if="emailAuth === undefined" class="editor login">
+      <p v-if="busy" role="status">正在加载登录设置…</p>
+      <el-button v-else @click="run(init)">重试加载登录设置</el-button>
+    </div>
+    <form v-else-if="!admin" class="editor login" @submit.prevent="run(signIn)">
       <el-input
         v-model="credentials.username"
         autocomplete="username"
@@ -161,7 +198,39 @@ async function saveSite() {
         type="password"
         required
       />
-      <el-button type="primary" native-type="submit" :loading="busy">登录后台</el-button>
+      <template v-if="emailAuth">
+        <label>
+          管理员邮箱
+          <el-input
+            ref="emailInput"
+            v-model.trim="credentials.email"
+            type="email"
+            autocomplete="email"
+            maxlength="254"
+            required
+            :disabled="busy"
+            @input="editEmail"
+          />
+        </label>
+        <label>
+          邮箱验证码
+          <el-input
+            v-model.trim="credentials.code"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="6"
+            pattern="[0-9]{6}"
+            required
+          />
+        </label>
+        <el-button :disabled="busy" @click="run(sendAdminCode)">
+          {{ sentTo ? "重新发送验证码" : "发送验证码" }}
+        </el-button>
+        <p v-if="codeStatus" role="status">{{ codeStatus }}</p>
+      </template>
+      <el-button type="primary" native-type="submit" :loading="busy"
+        >登录后台</el-button
+      >
     </form>
     <el-tabs
       v-else

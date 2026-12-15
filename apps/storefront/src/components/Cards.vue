@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import type { Product } from "@shop/api-client";
-import { price, useShop, useFavorite } from "../shop";
+import {
+  productTitle,
+  productSummary,
+  price,
+  useShop,
+  useFavorite,
+} from "../shop";
 import { moveSpotlight } from "../composables/useSpotlight";
 import Icon from "./Icon.vue";
 import StatusBadge from "./StatusBadge.vue";
@@ -50,21 +56,28 @@ function cover(product: Product) {
           @error="broken.add(p.coverImage!)"
         />
         <div class="social-body">
-          <h3>{{ p.title }}</h3>
-          <p class="line-clamp-2">{{ p.summary }}</p>
+          <h3>{{ productTitle(p, shop.simulatedOrders) }}</h3>
+          <p class="line-clamp-2">
+            {{ productSummary(p, shop.simulatedOrders) }}
+          </p>
         </div>
-        <p v-if="p.deliveryNote" class="delivery-note">
+        <p v-if="shop.simulatedOrders && p.deliveryNote" class="delivery-note">
           <Icon name="clock" /><span>{{ p.deliveryNote }}</span>
         </p>
         <div class="social-bottom">
-          <span class="price">{{ price(p) }}</span>
+          <span class="price">{{
+            price(p, undefined, shop.simulatedOrders)
+          }}</span>
           <span class="card-link"><Icon name="arrow-up-right" /></span>
         </div>
       </RouterLink>
       <button
         type="button"
         class="card-favorite icon-button"
-        :aria-label="(p.favorite ? '取消收藏' : '收藏') + p.title"
+        :aria-label="
+          (p.favorite ? '取消收藏' : '收藏') +
+          productTitle(p, shop.simulatedOrders)
+        "
         :aria-pressed="p.favorite"
         :disabled="shop.saving.has(p.slug)"
         @click="toggle(p)"

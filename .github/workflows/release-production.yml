@@ -1,0 +1,87 @@
+name: Release production
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Deploy a built main commit or roll back to a release on the host
+        type: choice
+        options: [deploy, rollback]
+        required: true
+      commit:
+        description: Full 40-character main commit SHA
+        type: string
+        required: true
+      build_run_id:
+        description: Successful Build production images run ID (deploy only)
+        type: string
+        required: false
+
+permissions:
+  actions: read
+
+concurrency:
+  group: shopbiuix-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      OPERATION: ${{ inputs.operation }}
+      RELEASE_SHA: ${{ inputs.commit }}
+    steps:
+      - name: Validate release inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$OPERATION" == deploy || "$OPERATION" == rollback ]]
+      - name: Retrieve verified main build
+        if: inputs.operation == 'deploy'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.build_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
+            jq -e --arg sha "$RELEASE_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .head_sha == $sha and .head_branch == "main" and .event == "push"
+              and .conclusion == "success" and .head_repository.full_name == $repo
+              and .path == ".github/workflows/build-production.yml"
+            ' >/dev/null
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "shopbiuix-production-$RELEASE_SHA" --dir bundle
+      - name: Run approved host operation
+        env:
+          SSH_HOST: ${{ vars.SHOP_SSH_HOST }}
+          SSH_USER: ${{ vars.SHOP_SSH_USER }}
+          SSH_PORT: ${{ vars.SHOP_SSH_PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SHOP_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SHOP_SSH_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$SSH_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "${SSH_PORT:-22}" =~ ^[0-9]{1,5}$ ]]
+          [[ -n "$SSH_PRIVATE_KEY" && -n "$SSH_KNOWN_HOSTS" ]]
+          auth=$(mktemp -d)
+          trap 'rm -rf "$auth"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$auth/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$auth/known_hosts"
+          ssh_command=(ssh -p "${SSH_PORT:-22}" -i "$auth/key" -o IdentitiesOnly=yes
+            -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$auth/known_hosts"
+            -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3
+            "$SSH_USER@$SSH_HOST" "/opt/shopbiuix/bin/receive-release $OPERATION $RELEASE_SHA")
+          if [[ "$OPERATION" == deploy ]]; then
+            tar -C bundle -cf - compose.yaml images.env | "${ssh_command[@]}"
+          else
+            "${ssh_command[@]}" </dev/null
+          fi

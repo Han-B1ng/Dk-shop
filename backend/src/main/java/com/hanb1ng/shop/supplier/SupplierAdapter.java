@@ -1,6 +1,8 @@
 package com.hanb1ng.shop.supplier;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
 
 public interface SupplierAdapter {
@@ -20,9 +22,9 @@ class HongyuSupplierAdapter implements SupplierAdapter {
   private final SupplierMapper db;
   private final boolean simulatedOrders;
 
-  HongyuSupplierAdapter(SupplierMapper db, @Value("${shop.orders.enabled:false}") boolean simulatedOrders) {
+  HongyuSupplierAdapter(SupplierMapper db, @Value("${shop.orders.enabled:false}") boolean simulatedOrders, Environment environment) {
     this.db = db;
-    this.simulatedOrders = simulatedOrders;
+    this.simulatedOrders = simulatedOrders && !environment.acceptsProfiles(Profiles.of("prod"));
   }
 
   @Override

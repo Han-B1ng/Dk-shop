@@ -1,6 +1,7 @@
 package com.hanb1ng.shop.auth;
 
 import com.hanb1ng.shop.Errors;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.*;
 import org.springframework.http.HttpMethod;
@@ -10,6 +11,7 @@ import org.springframework.security.core.userdetails.*;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.*;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 
 @Configuration
 class Security {
@@ -43,30 +45,27 @@ class Security {
   @Bean
   SecurityFilterChain chain(
     HttpSecurity http,
-    HttpSessionSecurityContextRepository sessions
+    HttpSessionSecurityContextRepository sessions, AccountSessions activeSessions, AuthSettings settings
   ) throws Exception {
     return http
       .securityContext(c -> c.securityContextRepository(sessions))
+      .addFilterAfter(activeSessions.validationFilter(), SecurityContextHolderFilter.class)
       .requestCache(c -> c.disable())
-      .authorizeHttpRequests(a ->
-        a
-          .requestMatchers("/api/v1/admin/**")
-          .hasRole("ADMIN")
-          .requestMatchers("/api/v1/favorites/**", "/api/v1/auth/logout", "/api/v1/orders", "/api/v1/orders/**")
-          .authenticated()
+      .authorizeHttpRequests(a -> {
+        if (settings.production()) {
+          a.requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").denyAll();
+        }
+        a.requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
           .requestMatchers(
-            HttpMethod.GET,
-            "/api/v1/**",
-            "/swagger-ui/**",
-            "/swagger-ui.html",
-            "/v3/api-docs/**"
-          )
+            "/api/v1/account/**", "/api/v1/favorites/**", "/api/v1/auth/logout", "/api/v1/orders", "/api/v1/orders/**"
+          ).authenticated()
+          .requestMatchers(HttpMethod.GET, "/api/v1/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**")
           .permitAll()
-          .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login")
-          .permitAll()
-          .anyRequest()
-          .denyAll()
-      )
+          .requestMatchers(
+            HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/code", "/api/v1/auth/reset"
+          ).permitAll()
+          .anyRequest().denyAll();
+      })
       .exceptionHandling(c ->
         c
           .authenticationEntryPoint((r, s, e) -> Errors.write(s, 401, "请先登录"))
@@ -77,14 +76,15 @@ class Security {
   }
 
   @Bean
-  ApplicationRunner bootstrap(Accounts accounts, BCryptPasswordEncoder encoder) {
+  ApplicationRunner bootstrap(
+    Accounts accounts, BCryptPasswordEncoder encoder, @Value("${shop.auth.admin-password:}") String password
+  ) {
     return args -> {
-      String password = System.getenv("SHOP_ADMIN_PASSWORD");
-      if (password != null && !password.isBlank() && accounts.find("admin") == null) {
+      if (!password.isBlank() && accounts.find("admin") == null) {
         if (
           password.length() < 12 || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72
         ) throw new IllegalStateException("请检查管理员密码长度");
-        accounts.create("admin", encoder.encode(password), "ADMIN");
+        accounts.create("admin", encoder.encode(password), "ADMIN", null);
       }
     };
   }

@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { message } from "@shop/api-client";
 import { useShop } from "./shop";
 import { useMotionBudget } from "./composables/useMotionBudget";
 import SiteFooter from "./components/SiteFooter.vue";
@@ -11,21 +10,8 @@ import ToastMessage from "./components/ToastMessage.vue";
 const route = useRoute();
 const router = useRouter();
 const shop = useShop();
-const session = ref(0);
 const shell = ref<HTMLElement>();
-const viewKey = computed(() => route.path + session.value);
 const idle = useMotionBudget(shell);
-
-async function logout() {
-  try {
-    await shop.logout();
-    if (route.meta.auth || route.name === "favorites")
-      await router.replace("/");
-    else session.value++;
-  } catch (e) {
-    shop.error = message(e);
-  }
-}
 </script>
 
 <template>
@@ -38,19 +24,23 @@ async function logout() {
     }"
   >
     <div class="atmosphere" aria-hidden="true"></div>
-    <TopBar @logout="logout" />
+    <TopBar />
     <main class="layout storefront-main">
       <p v-if="shop.error" class="alert" role="alert">
         {{ shop.error }}
         <button class="underline" @click="router.go(0)">重试</button>
       </p>
       <p
-        v-if="route.name && route.name !== 'home' && shop.site?.announcement"
+        v-if="
+          shop.announcement &&
+          (route.name === 'products' ||
+            (shop.simulatedOrders && route.name !== 'home'))
+        "
         class="notice-bar"
       >
-        {{ shop.site.announcement }}
+        {{ shop.announcement }}
       </p>
-      <RouterView :key="viewKey" />
+      <RouterView :key="route.path" />
     </main>
     <SiteFooter />
     <ToastMessage app />

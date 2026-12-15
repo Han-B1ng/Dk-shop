@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { useShop } from "../shop";
+import { policies } from "../policies";
 const shop = useShop();
 const links = [
   ["/", "首页"],
   ["/products", "商品"],
   ["/services", "服务"],
-  ["/favorites", "收藏"],
+  ...Object.entries(policies).map(([document, { title }]) => [
+    "/policies/" + document,
+    title,
+  ]),
 ];
 </script>
 

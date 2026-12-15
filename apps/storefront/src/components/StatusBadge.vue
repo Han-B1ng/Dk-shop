@@ -1,12 +1,19 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { Product } from "@shop/api-client";
-import { statusBadge } from "../shop";
+import { statusBadge, useShop } from "../shop";
 const props = defineProps<{ product: Product; simulated?: boolean }>();
+const shop = useShop();
 const badge = computed(() =>
   props.simulated
     ? { text: "可模拟购买", color: "var(--status-instant)" }
-    : statusBadge(props.product),
+    : !shop.simulatedOrders
+      ? {
+          text:
+            props.product.pricingType === "CUSTOM" ? "定制咨询" : "私信咨询",
+          color: "var(--status-custom)",
+        }
+      : statusBadge(props.product),
 );
 </script>
 <template>

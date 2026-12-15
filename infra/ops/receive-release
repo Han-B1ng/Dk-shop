@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+operation=${1:-}
+sha=${2:-}
+if [[ -n ${SSH_ORIGINAL_COMMAND:-} ]]; then
+    command_pattern='^/opt/shopbiuix/bin/receive-release (deploy|rollback) ([a-f0-9]{40})$'
+    [[ "$SSH_ORIGINAL_COMMAND" =~ $command_pattern ]] || exit 2
+    operation=${BASH_REMATCH[1]}
+    sha=${BASH_REMATCH[2]}
+fi
+[[ "$operation" == deploy || "$operation" == rollback ]] && [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || {
+    echo "Usage: receive-release deploy|rollback COMMIT_SHA" >&2
+    exit 2
+}
+lock_shop
+release=$releases/$sha
+previous=
+if [[ -L "$current" ]]; then
+    previous=$(readlink -f "$current")
+    test -d "$previous"
+fi
+stage=$(mktemp -d "$releases/.stage.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+
+if [[ "$operation" == deploy ]]; then
+    cat > "$stage/bundle.tar"
+    for filename in compose.yaml images.env; do
+        tar --extract --to-stdout --file "$stage/bundle.tar" "$filename" > "$stage/$filename"
+        test -s "$stage/$filename"
+    done
+    rm "$stage/bundle.tar"
+    compose "$stage" config --quiet
+    if [[ -d "$release" ]]; then
+        cmp "$stage/compose.yaml" "$release/compose.yaml"
+        cmp "$stage/images.env" "$release/images.env"
+    else
+        mv -T "$stage" "$release"
+        mkdir "$stage"
+    fi
+fi
+
+test -d "$release"
+compose "$release" config --format json | jq -e '
+    .services.postgres.image |
+      test("^(docker\\.io/library/)?postgres:17(\\.[0-9]+)?(-[a-zA-Z0-9._-]+)?@sha256:[a-f0-9]{64}$")
+' >/dev/null || { echo "Pin the official PostgreSQL 17 image by digest" >&2; exit 1; }
+compose "$release" pull backend web
+if [[ -n "$previous" && "$previous" != "$release" ]]; then
+    "$root/bin/backup.sh" --locked "$previous"
+fi
+
+bring_up() {
+    compose "$1" up -d --wait --wait-timeout 180 &&
+        check_shop "http://127.0.0.1:18180"
+}
+
+if bring_up "$release"; then
+    ln -s "$release" "$stage/current"
+    mv -Tf "$stage/current" "$current"
+    printf '%s active: %s\n' "$operation" "$sha"
+    exit 0
+fi
+
+echo "Release failed readiness checks: $sha" >&2
+if [[ -n "$previous" && "$previous" != "$release" ]] && bring_up "$previous"; then
+    echo "Restored the previous application release: ${previous##*/}" >&2
+else
+    # Keep PostgreSQL and its volume available for diagnostics.
+    compose "$release" stop web || true
+    echo "Public listener stopped; inspect the deployment and database" >&2
+fi
+exit 1

@@ -8,11 +8,13 @@ import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1")
+@Profile("!prod")
 @ConditionalOnProperty(name = "shop.orders.enabled", havingValue = "true")
 class OrderController {
 
