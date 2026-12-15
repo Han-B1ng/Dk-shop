@@ -19,7 +19,8 @@ const idle = useMotionBudget(shell);
 async function logout() {
   try {
     await shop.logout();
-    if (route.name === "favorites") await router.replace("/");
+    if (route.meta.auth || route.name === "favorites")
+      await router.replace("/");
     else session.value++;
   } catch (e) {
     shop.error = message(e);

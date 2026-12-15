@@ -25,11 +25,16 @@ api.use({
   async onResponse({ response }) {
     if (!response.ok) {
       const problem = await response.json().catch(() => null);
-      throw new ApiError(response.status, problem?.message || "服务暂不可用，请稍后重试");
+      throw new ApiError(
+        response.status,
+        problem?.message || "服务暂不可用，请稍后重试",
+      );
     }
   },
 });
-export async function read<T>(call: Promise<{ data?: T }>): Promise<NonNullable<T>> {
+export async function read<T>(
+  call: Promise<{ data?: T }>,
+): Promise<NonNullable<T>> {
   const { data } = await call;
   if (data == null) throw Error("接口未返回数据");
   return data;
@@ -40,5 +45,61 @@ export async function login(body: Models["Credentials"]) {
 export const profile = () => read(api.GET("/api/v1/auth/me"));
 export const categories = () => read(api.GET("/api/v1/categories"));
 export const config = () => read(api.GET("/api/v1/site/config"));
-export const products = (query: Query) => read(api.GET("/api/v1/products", { params: { query } }));
-export const message = (error: unknown) => (error instanceof Error ? error.message : "请求失败");
+export const products = (query: Query) =>
+  read(api.GET("/api/v1/products", { params: { query } }));
+export const message = (error: unknown) =>
+  error instanceof Error ? error.message : "请求失败";
+
+// Springdoc marks response record fields optional. The order API emits every
+// field, including null content until delivery.
+export type Order = Omit<Required<Models["Order"]>, "events" | "payments"> & {
+  events: Required<Models["Event"]>[];
+  payments: Required<Models["Payment"]>[];
+};
+export type OrderInput = Required<Models["Create"]>;
+export type InventoryItem = Required<Models["Inventory"]>;
+const params = (no: string) => ({ path: { no } });
+const one = async (call: Promise<{ data?: Models["Order"] }>) =>
+  (await read(call)) as Order;
+
+export const orders = {
+  async enabled() {
+    try {
+      return await read(api.GET("/api/v1/site/simulated-orders", { cache: "no-store" }));
+    } catch {
+      return false;
+    }
+  },
+  create: (body: OrderInput) => one(api.POST("/api/v1/orders", { body })),
+  list: () => read(api.GET("/api/v1/orders")) as Promise<Order[]>,
+  get: (no: string) =>
+    one(api.GET("/api/v1/orders/{no}", { params: params(no) })),
+  cancel: (no: string) =>
+    one(api.POST("/api/v1/orders/{no}/cancel", { params: params(no) })),
+  pay: (
+    no: string,
+    amount: number,
+    scenario: NonNullable<Models["Pay"]["scenario"]>,
+  ) =>
+    one(
+      api.POST("/api/v1/orders/{no}/pay", {
+        params: params(no),
+        body: { amount, scenario },
+      }),
+    ),
+  downloadUrl: (no: string) =>
+    "/api/v1/orders/" + encodeURIComponent(no) + "/download",
+  adminList: () => read(api.GET("/api/v1/admin/orders")) as Promise<Order[]>,
+  complete: (no: string, content: string) =>
+    one(
+      api.POST("/api/v1/admin/orders/{no}/complete", {
+        params: params(no),
+        body: { content },
+      }),
+    ),
+  inventory: () =>
+    read(api.GET("/api/v1/admin/inventory")) as Promise<InventoryItem[]>,
+  async importCodes(body: Required<Models["AddCodes"]>) {
+    await api.POST("/api/v1/admin/inventory", { body });
+  },
+};

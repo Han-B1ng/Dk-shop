@@ -1,5 +1,6 @@
 package com.hanb1ng.shop.supplier;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 public interface SupplierAdapter {
@@ -17,14 +18,18 @@ public interface SupplierAdapter {
 class HongyuSupplierAdapter implements SupplierAdapter {
 
   private final SupplierMapper db;
+  private final boolean simulatedOrders;
 
-  HongyuSupplierAdapter(SupplierMapper db) {
+  HongyuSupplierAdapter(SupplierMapper db, @Value("${shop.orders.enabled:false}") boolean simulatedOrders) {
     this.db = db;
+    this.simulatedOrders = simulatedOrders;
   }
 
   @Override
   public boolean available(long productId) {
-    return false;
+    if (!simulatedOrders) return false;
+    var mapped = db.findByProductId(productId);
+    return mapped == null || mapped.remoteActive();
   }
 
   @Override

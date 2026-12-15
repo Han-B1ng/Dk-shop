@@ -14,12 +14,13 @@ const { dark, toggleTheme } = useTheme();
 const { scrolled, inSections, progress, schedule } = useScrollHeader();
 const { track, beam, startupBeam, starting, active, handingOff, finishSweep } =
   useHeaderLight();
-const links = [
+const links = computed(() => [
   { path: "/", label: "首页" },
   { path: "/products", label: "商品" },
   { path: "/services", label: "服务" },
   { path: "/favorites", label: "收藏" },
-];
+  ...(shop.simulatedOrders ? [{ path: "/orders", label: "订单" }] : []),
+]);
 
 const identity = computed(() => {
   switch (route.name) {
@@ -31,6 +32,14 @@ const identity = computed(() => {
       return "CUSTOM SERVICES";
     case "favorites":
       return "SAVED ITEMS";
+    case "checkout":
+      return "CHECKOUT";
+    case "pay":
+    case "pay-result":
+      return "SIMULATED PAYMENT";
+    case "orders":
+    case "order-detail":
+      return "SHOP ORDERS";
     case "login":
     case "register":
       return "SHOP ACCOUNT";
@@ -65,7 +74,8 @@ watch(() => route.fullPath, schedule, { flush: "post" });
         :class="{
           'is-current':
             route.path === path ||
-            (path === '/products' && route.name === 'detail'),
+            (path === '/products' && route.name === 'detail') ||
+            (path === '/orders' && route.name === 'order-detail'),
         }"
         >{{ label }}</RouterLink
       >

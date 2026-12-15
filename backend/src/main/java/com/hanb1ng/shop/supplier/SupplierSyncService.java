@@ -15,7 +15,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -149,7 +151,7 @@ public class SupplierSyncService {
           mapped != null && mapped.productId() != null,
           mapped == null ? null : mapped.productId(),
           mapped == null ? null : mapped.productSlug(),
-          true
+          c.inStock()
         )
       );
     }
@@ -185,7 +187,7 @@ public class SupplierSyncService {
       String kind = classifyKind(c);
       var existing = existingByExt.get(c.externalId());
 
-      if (existing != null && existing.productId() != null) {
+      if (existing != null && existing.productId() != null && db.lockProduct(existing.productId()) != null) {
         db.upsertSupplierProduct(
           SUPPLIER_CODE,
           c.externalId(),
@@ -193,10 +195,10 @@ public class SupplierSyncService {
           truncate(c.name(), 255),
           kind,
           c.price(),
-          true,
+          c.inStock(),
           now
         );
-        int skuUpdated = db.updateDefaultSku(existing.productId(), c.price(), 1);
+        int skuUpdated = db.updateDefaultSku(existing.productId(), c.price());
         if (skuUpdated == 0) {
           db.insertSku(existing.productId(), extractSkuName(c.name()), c.price(), 1);
         }
@@ -232,7 +234,7 @@ public class SupplierSyncService {
           truncate(c.name(), 255),
           kind,
           c.price(),
-          true,
+          c.inStock(),
           now
         );
         created++;
@@ -242,10 +244,8 @@ public class SupplierSyncService {
     int deactivated = 0;
     for (var existing : existingByExt.values()) {
       if (!seenExternalIds.contains(existing.externalId()) && existing.remoteActive()) {
+        if (existing.productId() != null) db.lockProduct(existing.productId());
         db.markInactive(SUPPLIER_CODE, existing.externalId(), now);
-        if (existing.productId() != null) {
-          db.updateDefaultSku(existing.productId(), existing.referencePrice(), 0);
-        }
         deactivated++;
       }
     }
@@ -260,16 +260,22 @@ public class SupplierSyncService {
     return new SyncResult(created, updated, deactivated, commodities.size(), now);
   }
 
-  @Bean
-  @ConditionalOnProperty(name = "shop.supplier.sync-on-startup", havingValue = "true", matchIfMissing = true)
-  ApplicationRunner supplierStartupSync() {
-    return args -> {
-      try {
-        sync(false);
-      } catch (Exception e) {
-        log.warn("Startup supplier sync degraded gracefully: {}", e.getMessage());
-      }
-    };
+  @Configuration(proxyBeanMethods = false)
+  static class Startup {
+    @Bean
+    @ConditionalOnProperty(name = "shop.supplier.sync-on-startup", havingValue = "true", matchIfMissing = true)
+    ApplicationRunner supplierStartupSync(
+      SupplierSyncService service, @Value("${shop.orders.enabled:false}") boolean simulatedOrders
+    ) {
+      return args -> {
+        if (simulatedOrders) return;
+        try {
+          service.sync(false);
+        } catch (Exception e) {
+          log.warn("Startup supplier sync degraded gracefully: {}", e.getMessage());
+        }
+      };
+    }
   }
 
   static String classifyKind(HongyuCommodity c) {

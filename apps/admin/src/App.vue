@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox, ElTag } from "element-plus";
 import {
   api,
   ApiError,
+  orders,
   read,
   login,
   config,
@@ -14,7 +15,9 @@ import {
   type Product,
 } from "@shop/api-client";
 import ProductForm from "./ProductForm.vue";
+import OrderManagement from "./OrderManagement.vue";
 const credentials = reactive({ username: "", password: "" });
+const simulatedOrders = ref(false);
 const admin = ref(false),
   busy = ref(false),
   tab = ref("products");
@@ -34,14 +37,17 @@ const fields = {
   wechat: "微信号",
   email: "邮箱",
 };
+function handleError(e: unknown) {
+  if (e instanceof ApiError && [401, 403].includes(e.status)) admin.value = false;
+  if (e !== "cancel" && e !== "close") ElMessage.error(message(e));
+}
 async function run(fn: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
   try {
     await fn();
   } catch (e) {
-    if (e instanceof ApiError && [401, 403].includes(e.status)) admin.value = false;
-    if (e !== "cancel" && e !== "close") ElMessage.error(message(e));
+    handleError(e);
   } finally {
     busy.value = false;
   }
@@ -75,6 +81,7 @@ async function init() {
   await Promise.all([
     load(),
     categories().then((v) => (groups.value = v)),
+    orders.enabled().then((enabled) => (simulatedOrders.value = enabled)),
     config().then((v) => (site.value = v)),
   ]);
 }
@@ -215,6 +222,9 @@ async function saveSite() {
             @close="editing = false"
           />
         </el-dialog>
+      </el-tab-pane>
+      <el-tab-pane v-if="simulatedOrders" label="模拟交易" name="transactions" lazy>
+        <OrderManagement @error="handleError" />
       </el-tab-pane>
       <el-tab-pane label="供应商 API 同步" name="supplier">
         <div class="row">

@@ -3,6 +3,7 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 import {
   ApiError,
+  orders,
   api,
   profile,
   config,
@@ -11,6 +12,7 @@ import {
   type Models,
   type Product,
 } from "@shop/api-client";
+import type { CheckoutDraft } from "./order-flow";
 
 export const useShop = defineStore("shop", () => {
   const site = ref<Models["Site"]>();
@@ -19,6 +21,8 @@ export const useShop = defineStore("shop", () => {
   const error = ref("");
   const toast = ref("");
   const saving = ref(new Set<string>());
+  const simulatedOrders = ref(false);
+  const checkout = ref<CheckoutDraft>();
   let timer: number | undefined;
   function notify(text: string) {
     window.clearTimeout(timer);
@@ -37,11 +41,15 @@ export const useShop = defineStore("shop", () => {
   async function init() {
     if (ready) return;
     try {
-      [site.value, user.value, groups.value] = await Promise.all([
+      [site.value, user.value, groups.value, simulatedOrders.value] = await Promise.all([
         config(),
         profile(),
         categories(),
+        orders.enabled(),
       ]);
+      if (simulatedOrders.value && site.value.announcement === "本地示例 · 仅开放咨询，暂未开通在线交易") {
+        site.value.announcement = "本地模拟交易 · 仅使用测试信息，不扣款、不实际发货";
+      }
       ready = true;
       error.value = "";
     } catch (e) {
@@ -51,6 +59,7 @@ export const useShop = defineStore("shop", () => {
   async function logout() {
     await api.POST("/api/v1/auth/logout");
     user.value = {};
+    checkout.value = undefined;
     notify("已退出登录");
   }
   function contact(title: string) {
@@ -72,6 +81,8 @@ export const useShop = defineStore("shop", () => {
     notify,
     copy,
     saving,
+    checkout,
+    simulatedOrders,
   };
 });
 export const deliveries = {

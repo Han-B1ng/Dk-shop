@@ -76,3 +76,16 @@ erDiagram
 - 商品 slug 唯一，限 120 字符。分类仍有关联商品时禁止删除。商品下架后保留收藏关系，重新发布可恢复显示。删除商品会级联清除规格、图片关联及收藏。
 - 同一商品内规格名称唯一，售价 NUMERIC(12,2)，库存为非负整数。图片按 position_index 排序。编辑商品在同一事务内替换规格和详情图，规格 ID 会重新生成。引入订单前须设计稳定的 SKU 标识和订单快照。
 - extra_config 和 details 仅接受 JSONB 对象。api_logs 预留给后续脱敏调用记录，当前未启用日志写入。不要存请求密钥、原始认证头或密码。
+
+## M3
+
+Flyway V4 新增四张 PostgreSQL 表。V5 为 product_skus 增加 position_index，在保留 SKU 标识和库存预留的同时支持规格排序。每笔订单限一个规格、一件商品。
+
+| 表 | 关系和约束 |
+|---|---|
+| shop_orders | 归属 users，按 user_id 与 request_id 去重。记录商品、规格、金额及表单快照。仅待支付订单持有 reserved_sku_id |
+| order_events | 按 order_no 关联订单，记录状态变化 |
+| order_payments | 按 order_no 关联订单，同一订单同一模拟结果仅一条记录 |
+| test_license_codes | 测试码唯一，每笔订单最多绑定一条，used_at 标记实际分配时间 |
+
+订单快照独立于商品后续修改。模拟数据按明文保存，仅限本地测试。接入真实业务前需单独设计敏感数据加密、访问审计和保留期限。

@@ -70,6 +70,9 @@ interface SupplierMapper {
   @Select("select id from products where slug = #{slug}")
   Long findProductIdBySlug(String slug);
 
+  @Select("select id from products where id=#{id} for no key update")
+  Long lockProduct(long id);
+
   @Select(
     affectData = true,
     value = """
@@ -107,14 +110,13 @@ interface SupplierMapper {
 
   @Update(
     """
-    update product_skus set price = #{price}, stock = #{stock}
-    where id = (select id from product_skus where product_id = #{productId} order by id limit 1)
+    update product_skus set price = #{price}
+    where id = (select id from product_skus where product_id = #{productId} order by position_index,id limit 1)
     """
   )
   int updateDefaultSku(
     @Param("productId") long productId,
-    @Param("price") BigDecimal price,
-    @Param("stock") int stock
+    @Param("price") BigDecimal price
   );
 
   @Insert(

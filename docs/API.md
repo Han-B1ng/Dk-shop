@@ -32,3 +32,23 @@
 - 新建与更新使用 ProductInput，含完整 skus 和 images 列表。status 可选 DRAFT、PUBLISHED、UNPUBLISHED。修改 slug 会改变分享链接。封面和详情图只保存 HTTPS 地址，未接入 OSS。
 - 公开商品统一返回 slug、summary、iconText、coverImage、deliveryNote、skus、images、favorite、purchasable 和 unavailableReason 等展示字段。返回模型显式列出字段，不返回采购成本、内部配置、加价规则或供应商标识。
 - purchasable 表示目录可售条件。定制咨询、供应商 Mock、成本加价未启用、未配置规格或全部缺货时返回 false 及原因。可售时原因为 null。M1 未接交易，按钮仅跳转咨询，Telegram 只预填草稿。
+
+## M3
+
+以下路径相对于 `/api/v1`，写请求使用上文的会话及 CSRF 令牌。所有交易均为模拟。普通用户只能查看和操作自己的订单。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /site/simulated-orders | 公开布尔值，控制商城及后台模拟交易入口，默认关闭 |
+| POST | /orders | 单件下单，传 slug、skuName、expectedPrice、contact、fields 和 UUID 格式的 requestId。同一用户重试同一次提交应复用 requestId |
+| GET | /orders | 本人订单列表 |
+| GET | /orders/{no} | 商品快照、付款记录、状态历史和交付结果 |
+| POST | /orders/{no}/cancel | 取消待付款订单，无请求体 |
+| POST | /orders/{no}/pay | amount 与 scenario。SUCCESS 模拟成功，FAIL 模拟失败，TIMEOUT 模拟已支付后供应商交付结果未知 |
+| GET | /orders/{no}/download | 本人已交付的测试文件 |
+| GET | /admin/orders | 管理员查看模拟订单及其流水 |
+| POST | /admin/orders/{no}/complete | 管理员核验后以 content 记录人工交付结果 |
+| GET | /admin/inventory | 管理员按商品规格查看可用与已用测试卡密数量 |
+| POST | /admin/inventory | 管理员传 slug、skuName、codes，单次最多 100 条测试码 |
+
+订单 status、支付 paymentStatus 和交付 deliveryStatus 分开判断。PAID 与 UNKNOWN 同时出现时，用户无需再次支付。模拟支付接口使用登录会话，不能作为第三方支付回调接口。

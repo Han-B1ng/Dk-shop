@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { api, read, message, ApiError, type Product } from "@shop/api-client";
 import { useShop, useFavorite, price, deliveries, syncTime } from "../shop";
+import { canPurchase, testNotice, yuan } from "../order-flow";
 import Icon from "../components/Icon.vue";
 import StatusBadge from "../components/StatusBadge.vue";
 import ProductStage from "../components/ProductStage.vue";
 const route = useRoute(),
+  router = useRouter(),
   shop = useShop();
 const p = ref<Product>(),
   error = ref(""),
@@ -15,13 +17,25 @@ const p = ref<Product>(),
   failed = ref(new Set<string>());
 const params = { path: { slug: String(route.params.slug) } };
 const sku = computed(() => p.value?.skus[index.value]);
+const draftFields = ref<Record<string, string>>({});
+const purchasable = computed(
+  () => !!(shop.simulatedOrders && p.value && sku.value && canPurchase(p.value, sku.value)),
+);
 onMounted(async () => {
   try {
     const data = await read(api.GET("/api/v1/products/{slug}", { params }));
     p.value = data;
-    index.value = Math.max(
-      0,
-      data.skus.findIndex((s) => s.stock > 0),
+    const draft = shop.checkout?.slug === data.slug ? shop.checkout : undefined;
+    const previous = data.skus.findIndex((s) => s.name === draft?.skuName);
+    index.value =
+      previous >= 0
+        ? previous
+        : Math.max(
+            0,
+            data.skus.findIndex((s) => s.stock > 0),
+          );
+    draftFields.value = Object.fromEntries(
+      (data.formFields || []).map(({ key }) => [key, draft?.fields[key] ?? ""]),
     );
   } catch (e) {
     error.value =
@@ -38,8 +52,10 @@ const images = computed(() => [
     ),
   ),
 ]);
-const amount = computed(
-  () => p.value && price(p.value, sku.value ? index.value : undefined),
+const amount = computed(() =>
+  purchasable.value && sku.value
+    ? yuan(sku.value.price)
+    : p.value && price(p.value, sku.value ? index.value : undefined),
 );
 const source = computed(() =>
   p.value?.sourceType === "SELF" ? "自营" : "第三方",
@@ -49,26 +65,66 @@ const currentImage = computed(() =>
 );
 const fields = ref<HTMLFieldSetElement>();
 const invalid = ref("");
-function inquire(action: "telegram" | "copy") {
-  if (!p.value) return;
-  const lines = ["你好，我想咨询以下商品", "商品：" + p.value.title];
-  if (sku.value) lines.push("规格：" + sku.value.name);
-  lines.push("参考价：" + amount.value?.replace(/^参考价 /, ""));
+function validatedFields(product: Product) {
+  const values: [string, string][] = [];
   const controls = fields.value?.querySelectorAll<
     HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
   >("input,select,textarea");
-  for (const [i, field] of (p.value.formFields || []).entries()) {
+  for (const [i, field] of (product.formFields || []).entries()) {
     const control = controls?.[i];
     if (!control) return;
-    const value = control.value.trim();
-    if ((field.required && !value) || control.validity.typeMismatch) {
+    const value =
+      field.type === "select" ? control.value : control.value.trim();
+    const invalidEmail =
+      value &&
+      field.type === "email" &&
+      (control.validity.typeMismatch ||
+        (purchasable.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)));
+    if ((field.required && !value.trim()) || invalidEmail) {
       invalid.value = field.key;
       shop.notify((value ? "请检查" : "请先填写") + field.label);
       control.focus({ preventScroll: true });
       control.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
-    if (value) lines.push(field.label + "：" + value);
+    values.push([field.key, value]);
+  }
+  return Object.fromEntries(values);
+}
+function checkout() {
+  if (!p.value || !sku.value || !purchasable.value) return;
+  const values = validatedFields(p.value);
+  if (!values) return;
+  const previous =
+    shop.checkout?.slug === p.value.slug ? shop.checkout : undefined;
+  const sameSelection =
+    previous?.skuName === sku.value.name &&
+    previous.expectedPrice === sku.value.price &&
+    JSON.stringify(previous.fields) === JSON.stringify(values);
+  shop.checkout = {
+    slug: p.value.slug,
+    title: p.value.title,
+    skuName: sku.value.name,
+    expectedPrice: sku.value.price,
+    deliveryType: p.value.deliveryType,
+    fields: values,
+    fieldLabels: Object.fromEntries(
+      (p.value.formFields || []).map(({ key, label }) => [key, label]),
+    ),
+    contact: previous?.contact ?? "",
+    attempt: sameSelection ? previous?.attempt : undefined,
+  };
+  return router.push({ name: "checkout" });
+}
+function inquire(action: "telegram" | "copy") {
+  if (!p.value) return;
+  const values = validatedFields(p.value);
+  if (!values) return;
+  const lines = ["你好，我想咨询以下商品", "商品：" + p.value.title];
+  if (sku.value) lines.push("规格：" + sku.value.name);
+  lines.push("参考价：" + amount.value?.replace(/^参考价 /, ""));
+  for (const field of p.value.formFields || []) {
+    if (values[field.key]) lines.push(field.label + "：" + values[field.key]);
   }
   const draft = lines.join("\n");
   if (action === "copy") return shop.copy(draft, "需求单");
@@ -79,6 +135,7 @@ function inquire(action: "telegram" | "copy") {
   }
 }
 const warning = computed(() => {
+  if (purchasable.value) return "";
   if (sku.value && sku.value.stock <= 0)
     return "当前规格缺货，可咨询补货时间。";
   if (p.value?.unavailableReason) return p.value.unavailableReason;
@@ -137,11 +194,12 @@ function copyLink() {
         </div>
       </dl>
     </div>
-    <aside
-      class="panel space-y-5 md:sticky md:col-span-5 md:row-span-2"
-    >
+    <aside class="panel space-y-5 md:sticky md:col-span-5 md:row-span-2">
       <div class="flex items-center gap-3">
-        <span class="micro">{{ source }}</span><StatusBadge :product="p" />
+        <span class="micro">{{ source }}</span><StatusBadge
+          :product="p"
+          :simulated="purchasable"
+        />
         <button
           class="btn-ghost round ml-auto"
           aria-label="复制商品链接"
@@ -160,7 +218,8 @@ function copyLink() {
         v-if="p.priceSyncedAt"
         class="micro block -mt-3"
         :datetime="p.priceSyncedAt"
-        >公开参考价 · 同步于 {{ syncTime(p.priceSyncedAt) }}</time
+        >{{ purchasable ? "测试订单价格" : "公开参考价" }} · 同步于
+        {{ syncTime(p.priceSyncedAt) }}</time
       >
       <fieldset v-if="p.skus.length" class="min-w-0">
         <legend class="mb-3 text-xs text-muted">选择规格</legend>
@@ -214,6 +273,7 @@ function copyLink() {
           >
           <select
             v-if="field.type === 'select'"
+            v-model="draftFields[field.key]"
             class="field w-full"
             :required="field.required"
             :aria-invalid="invalid === field.key"
@@ -229,34 +289,52 @@ function copyLink() {
           </select>
           <textarea
             v-else-if="field.type === 'textarea'"
+            v-model="draftFields[field.key]"
             class="field w-full py-3"
             rows="3"
+            :maxlength="purchasable ? 2000 : undefined"
             :required="field.required"
             :aria-invalid="invalid === field.key"
             :placeholder="field.placeholder || undefined"
           ></textarea>
           <input
             v-else
+            v-model="draftFields[field.key]"
             class="field w-full"
             :type="field.type === 'email' ? 'email' : 'text'"
+            :maxlength="purchasable ? 2000 : undefined"
             :required="field.required"
             :aria-invalid="invalid === field.key"
             :placeholder="field.placeholder || undefined"
           />
         </label>
         <p class="text-xs leading-5 text-muted">
-          请勿填写密码或验证码。点击 Telegram 咨询会将以上信息带入聊天草稿。
+          {{
+            purchasable
+              ? "请填写测试交付信息。"
+              : "点击 Telegram 咨询会将以上信息带入聊天草稿。"
+          }}请勿填写密码或验证码。
         </p>
       </fieldset>
+      <p v-if="purchasable" class="text-xs leading-5 text-muted">
+        {{ testNotice }}
+      </p>
       <div class="hidden gap-2 md:grid">
+        <button v-if="purchasable" class="btn-primary" @click="checkout">
+          模拟购买<Icon name="arrow-right" />
+        </button>
         <button
-          v-if="shop.site?.telegram"
+          v-else-if="shop.site?.telegram"
           class="btn-primary"
           @click="inquire('telegram')"
         >
           <Icon name="telegram" />Telegram 咨询<Icon name="arrow-up-right" />
         </button>
-        <button class="btn-secondary" @click="inquire('copy')">
+        <button
+          v-if="!purchasable"
+          class="btn-secondary"
+          @click="inquire('copy')"
+        >
           <Icon name="copy" />复制需求单
         </button>
         <button
@@ -287,9 +365,21 @@ function copyLink() {
         <h2><span class="micro">02 /</span> 交付与履约流程</h2>
         <p class="my-4 rounded-lg border border-line bg-panel p-4">
           {{ deliveries[p.deliveryType] }} ·
-          {{ p.deliveryNote || "请先联系确认交付安排" }}
+          {{
+            purchasable
+              ? "模拟交付结果可在订单详情查看"
+              : p.deliveryNote || "请先联系确认交付安排"
+          }}
         </p>
-        <ol class="list-inside list-decimal space-y-2 text-muted">
+        <ol
+          v-if="purchasable"
+          class="list-inside list-decimal space-y-2 text-muted"
+        >
+          <li>选择一件商品规格，填写测试交付资料。</li>
+          <li>确认订单后选择模拟支付场景。</li>
+          <li>在订单详情查看模拟交付进度和结果。</li>
+        </ol>
+        <ol v-else class="list-inside list-decimal space-y-2 text-muted">
           <li>发送商品名称与所选规格，说明用途。</li>
           <li>确认费用、交付方式和预计时间。</li>
           <li>按约定接收交付内容，核对清单并验收。</li>
@@ -310,6 +400,7 @@ function copyLink() {
         <p class="price">{{ amount }}</p>
       </div>
       <button
+        v-if="!purchasable"
         class="btn-secondary round"
         aria-label="复制需求单"
         @click="inquire('copy')"
@@ -325,8 +416,11 @@ function copyLink() {
       >
         <Icon :name="p.favorite ? 'heart-filled' : 'heart'" />
       </button>
+      <button v-if="purchasable" class="btn-primary" @click="checkout">
+        模拟购买<Icon name="arrow-right" />
+      </button>
       <button
-        v-if="shop.site?.telegram"
+        v-else-if="shop.site?.telegram"
         class="btn-primary"
         @click="inquire('telegram')"
       >

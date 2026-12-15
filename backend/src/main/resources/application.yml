@@ -17,8 +17,10 @@ mybatis-plus.configuration:
 springdoc.swagger-ui.enabled: true
 springdoc.api-docs.version: openapi_3_0
 shop:
+  orders:
+    enabled: ${SHOP_SIMULATED_ORDERS:false}
   supplier:
-    sync-on-startup: true
+    sync-on-startup: ${SHOP_SUPPLIER_SYNC_ON_STARTUP:true}
     hongyu:
       base-url: https://hongyuhub.com
       app-id: ${MALL_APP_ID:}

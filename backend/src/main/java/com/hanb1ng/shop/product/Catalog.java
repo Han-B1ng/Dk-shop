@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hanb1ng.shop.supplier.SupplierAdapter;
+import java.util.HashMap;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -50,7 +51,7 @@ class Catalog {
         return SupplierAdapter.DEFAULT_UNAVAILABLE_REASON;
       }
     }
-    if (p.pricingType() == Pricing.COST_PLUS) return "暂未开放购买";
+    if (p.pricingType() == Pricing.COST_PLUS && p.sourceType() != Source.SUPPLIER) return "暂未开放购买";
     if (skus.isEmpty()) return "暂无可选规格";
     if (skus.stream().noneMatch(s -> s.stock() > 0)) return "库存不足";
     return null;
@@ -141,11 +142,11 @@ class Catalog {
     );
   }
 
-  private List<ProductView> views(List<Row> rows) {
+  private List<ProductView> views(List<Row> rows, boolean admin) {
     if (rows.isEmpty()) return List.of();
     var ids = rows.stream().map(Row::id).toList();
     var skus = db
-      .skus(ids)
+      .skus(ids, admin)
       .stream()
       .collect(
         groupingBy(SkuRow::productId, mapping(s -> new Sku(s.name(), s.price(), s.stock()), toList()))
@@ -163,7 +164,7 @@ class Catalog {
   public ProductView one(String slug, String username, boolean admin) {
     var row = db.find(slug, username, admin);
     if (row == null) throw missing();
-    return views(List.of(row)).getFirst();
+    return views(List.of(row), admin).getFirst();
   }
 
   public Page list(
@@ -192,11 +193,20 @@ class Catalog {
       (page - 1) * size,
       size
     );
-    return new Page(views(db.list(filter)), db.count(filter), page, size);
+    return new Page(views(db.list(filter), admin), db.count(filter), page, size);
   }
 
   @Transactional
   public ProductView save(Long id, ProductInput p) {
+    var stocks = new HashMap<String, Integer>();
+    for (var sku : p.skus()) {
+      if (stocks.putIfAbsent(sku.name(), sku.stock()) != null) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "规格名称不能重复");
+      }
+    }
+    if (p.formFields() != null && p.formFields().stream().map(FormField::key).distinct().count() != p.formFields().size()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "商品表单字段不能重复");
+    }
     if (
       p
         .skus()
@@ -213,12 +223,17 @@ class Catalog {
       id = db.insert(p, featured, extraConfig);
     } else {
       String existingExtra = db.findExtraConfig(id);
+      if (existingExtra == null) throw missing();
       String extraConfig = mergeExtraConfig(existingExtra, p);
-      if (db.update(id, p, featured, extraConfig) == 0) throw missing();
-      db.clearSkus(id);
+      db.lockSkus(id);
+      if (db.reservedSkus(id).stream().anyMatch(s -> stocks.getOrDefault(s.name(), 0) < s.quantity())) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "规格仍有待支付订单，库存不能低于预留数量");
+      }
+      db.update(id, p, featured, extraConfig);
+      db.removeSkus(id, p.skus().stream().map(Sku::name).toList());
       db.clearImages(id);
     }
-    for (var sku : p.skus()) db.addSku(id, sku);
+    for (int i = 0; i < p.skus().size(); i++) db.addSku(id, p.skus().get(i), i);
     for (int i = 0; i < p.images().size(); i++) db.addImage(id, i, p.images().get(i));
     return one(p.slug(), "", true);
   }

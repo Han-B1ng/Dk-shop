@@ -58,3 +58,19 @@ npm run admin
 ```sh
 .local/node_modules/@embedded-postgres/darwin-arm64/native/bin/pg_ctl -D "$PWD/.local/pgdata" -l "$PWD/.local/pg.log" -o '-h 127.0.0.1 -p 15432 -k /tmp' start
 ```
+
+## M3 本地模拟交易
+
+请使用独立的 PostgreSQL 17 开发库。启动后端前设置 `SHOP_SIMULATED_ORDERS=true` 启用模拟交易，并设置 `SHOP_SUPPLIER_SYNC_ON_STARTUP=false`，避免启动时同步商品。沿用上文的登录、CSRF 和前端代理配置。模拟订单会修改本地库存，联系方式、动态字段、交付说明和测试卡密会写入数据库。仅填写虚构信息，勿输入真实账号凭证或有效兑换码。
+
+1. 在后台创建已发布、固定价格且有库存的测试商品，选择人工交付或文件下载。私信报价商品仍走咨询流程。
+2. 普通用户登录后选择规格，确认订单，在收银台模拟付款。可先选支付失败，再继续付款。取消或超过 15 分钟未支付会释放预留库存。
+3. 文件商品交付后从本人订单下载测试文件。人工商品由管理员在「模拟交易」中核验并填写测试交付内容。供应商超时场景需核对支付与交付两个状态，避免重复支付。
+
+独立 HTTP 验收脚本会创建测试账户、商品和订单。仅在一次性本地库和专用服务上运行，使用该服务初始化时的 SHOP_ADMIN_PASSWORD，显式传入其端口。脚本保留测试记录以便查验。
+
+```sh
+M3_DISPOSABLE=yes SHOP_PORT=28089 node scripts/m3-smoke.mjs
+```
+
+详见 [交易接口](docs/API.md#M3) 和 [交易数据表](docs/DATABASE.md#M3)。此阶段没有真实支付、供应商采购或退款。

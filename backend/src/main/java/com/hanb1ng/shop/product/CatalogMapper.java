@@ -88,11 +88,23 @@ interface CatalogMapper {
   String IDS = "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>";
 
   @Select(
-    "<script>select product_id,name,price,stock from product_skus where product_id in " +
+    """
+    <script>
+    select s.product_id,s.name,s.price,
+      case when #{admin} then s.stock else least(
+        greatest(s.stock-(select count(*) from shop_orders o where o.reserved_sku_id=s.id),0),
+        case when p.delivery_type='LICENSE_KEY' then
+          (select count(*) from test_license_codes c where c.sku_id=s.id and c.order_no is null)
+          else s.stock end
+      )::int end as stock
+    from product_skus s join products p on p.id=s.product_id where s.product_id in
+    """ +
       IDS +
-      " order by id</script>"
+      " order by s.position_index,s.id</script>"
   )
-  List<SkuRow> skus(@Param("ids") List<Long> ids);
+  // Reservations are written via JDBC, outside MyBatis' session cache.
+  @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
+  List<SkuRow> skus(@Param("ids") List<Long> ids, @Param("admin") boolean admin);
 
   @Select(
     "<script>select product_id,url from product_images where product_id in " +
@@ -101,7 +113,7 @@ interface CatalogMapper {
   )
   List<ImageRow> images(@Param("ids") List<Long> ids);
 
-  @Select("select extra_config::text from products where id=#{id}")
+  @Select("select extra_config::text from products where id=#{id} for no key update")
   String findExtraConfig(long id);
 
   @Select(
@@ -135,16 +147,41 @@ interface CatalogMapper {
   @Delete("delete from products where id=#{id}")
   int delete(long id);
 
-  @Delete("delete from product_skus where product_id=#{id}")
-  void clearSkus(long id);
+  @Select("select id from product_skus where product_id=#{id} order by id for no key update")
+  List<Long> lockSkus(long id);
+
+  record ReservedSku(String name, int quantity) {}
+
+  @Select("""
+    select s.name,count(o.order_no)::int as quantity
+    from product_skus s join shop_orders o on o.reserved_sku_id=s.id
+    where s.product_id=#{id} group by s.name
+    """)
+  List<ReservedSku> reservedSkus(long id);
+
+  @Delete("""
+    <script>
+    delete from product_skus where product_id=#{id}
+    <if test="!names.isEmpty()">
+      and name not in
+      <foreach collection="names" item="name" open="(" separator="," close=")">#{name}</foreach>
+    </if>
+    </script>
+    """)
+  void removeSkus(@Param("id") long id, @Param("names") List<String> names);
 
   @Delete("delete from product_images where product_id=#{id}")
   void clearImages(long id);
 
   @Insert(
-    "insert into product_skus(product_id,name,price,stock) values(#{id},#{s.name},#{s.price},#{s.stock})"
+    """
+    insert into product_skus(product_id,name,price,stock,position_index)
+    values(#{id},#{s.name},#{s.price},#{s.stock},#{position})
+    on conflict (product_id,name) do update set
+      price=excluded.price,stock=excluded.stock,position_index=excluded.position_index
+    """
   )
-  void addSku(long id, Sku s);
+  void addSku(long id, Sku s, int position);
 
   @Insert("insert into product_images(product_id,position_index,url) values(#{id},#{position},#{url})")
   void addImage(long id, int position, String url);

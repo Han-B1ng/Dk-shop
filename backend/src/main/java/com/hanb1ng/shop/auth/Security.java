@@ -52,7 +52,7 @@ class Security {
         a
           .requestMatchers("/api/v1/admin/**")
           .hasRole("ADMIN")
-          .requestMatchers("/api/v1/favorites/**", "/api/v1/auth/logout")
+          .requestMatchers("/api/v1/favorites/**", "/api/v1/auth/logout", "/api/v1/orders", "/api/v1/orders/**")
           .authenticated()
           .requestMatchers(
             HttpMethod.GET,

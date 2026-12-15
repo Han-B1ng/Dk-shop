@@ -22,9 +22,12 @@ async function submit() {
   try {
     if (register) await api.POST("/api/v1/auth/register", { body });
     shop.user = await login(body);
-    const target = String(route.query.redirect || "");
+    const target =
+      typeof route.query.redirect === "string" ? route.query.redirect : "";
     await router.replace(
-      /^\/(products(\/[a-z0-9-]+)?|favorites|services)(\?.*)?$/.test(target)
+      /^\/(products(\/[a-z0-9-]+)?|favorites|services|checkout|orders(\/[a-zA-Z0-9_-]+)?|pay\/[a-zA-Z0-9_-]+(\/result)?)(\?.*)?$/.test(
+        target,
+      )
         ? target
         : "/",
     );

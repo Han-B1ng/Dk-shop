@@ -2,8 +2,12 @@
 import { computed } from "vue";
 import type { Product } from "@shop/api-client";
 import { statusBadge } from "../shop";
-const props = defineProps<{ product: Product }>();
-const badge = computed(() => statusBadge(props.product));
+const props = defineProps<{ product: Product; simulated?: boolean }>();
+const badge = computed(() =>
+  props.simulated
+    ? { text: "可模拟购买", color: "var(--status-instant)" }
+    : statusBadge(props.product),
+);
 </script>
 <template>
   <span
