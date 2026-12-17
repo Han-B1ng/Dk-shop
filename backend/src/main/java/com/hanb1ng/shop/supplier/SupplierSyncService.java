@@ -2,6 +2,8 @@ package com.hanb1ng.shop.supplier;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hanb1ng.shop.pricing.PricingModels.PriceRuleMode;
+import com.hanb1ng.shop.pricing.PricingService;
 import com.hanb1ng.shop.product.Models.Attribute;
 import com.hanb1ng.shop.product.Models.FormField;
 import com.hanb1ng.shop.supplier.HongyuClient.HongyuCommodity;
@@ -26,6 +28,7 @@ public class SupplierSyncService {
 
   public static final String SUPPLIER_CODE = "HONGYU";
   private static final String FEATURED_EXTERNAL_ID = "51";
+  private static final BigDecimal CHATGPT_PLUS_FIXED_PRICE = new BigDecimal("125.00");
   private static final Logger log = LoggerFactory.getLogger(SupplierSyncService.class);
   private static final Pattern SAFE_KEY = Pattern.compile("[^a-zA-Z0-9_]");
   private static final Pattern LEADING_EMOJI = Pattern.compile("^[\\p{So}\\p{Cs}\\s]+");
@@ -92,11 +95,18 @@ public class SupplierSyncService {
 
   private final HongyuClient client;
   private final SupplierMapper db;
+  private final PricingService pricing;
   private final ObjectMapper json;
 
-  public SupplierSyncService(HongyuClient client, SupplierMapper db, ObjectMapper json) {
+  public SupplierSyncService(
+    HongyuClient client,
+    SupplierMapper db,
+    PricingService pricing,
+    ObjectMapper json
+  ) {
     this.client = client;
     this.db = db;
+    this.pricing = pricing;
     this.json = json;
   }
 
@@ -198,10 +208,15 @@ public class SupplierSyncService {
           c.inStock(),
           now
         );
-        int skuUpdated = db.updateDefaultSku(existing.productId(), c.price());
-        if (skuUpdated == 0) {
-          db.insertSku(existing.productId(), extractSkuName(c.name()), c.price(), 1);
+        if (db.countSkus(existing.productId()) == 0) {
+          BigDecimal initialDisplay = pricing.calculateInitialDisplayPrice(
+            c.price(),
+            PriceRuleMode.INHERIT,
+            null
+          );
+          db.insertSku(existing.productId(), extractSkuName(c.name()), c.price(), initialDisplay, 1);
         }
+        pricing.syncSupplierReferencePrice(existing.productId(), c.price());
         updated++;
       } else {
         long categoryId = "RECHARGE".equals(kind) ? rechargeCatId : goodsCatId;
@@ -213,6 +228,11 @@ public class SupplierSyncService {
         String description = buildDescription(c, kind);
         String extraConfig = serializeExtraConfig(buildAttributes(c, kind), buildFormFields(c, kind));
         boolean featured = FEATURED_EXTERNAL_ID.equals(c.externalId());
+        boolean pinChatGptPrice =
+          featured && c.price() != null && c.price().compareTo(CHATGPT_PLUS_FIXED_PRICE) <= 0;
+        PriceRuleMode ruleMode = pinChatGptPrice ? PriceRuleMode.FIXED_PRICE : PriceRuleMode.INHERIT;
+        BigDecimal ruleValue = pinChatGptPrice ? CHATGPT_PLUS_FIXED_PRICE : null;
+        BigDecimal displayPrice = pricing.calculateInitialDisplayPrice(c.price(), ruleMode, ruleValue);
 
         long productId = db.insertSupplierProduct(
           categoryId,
@@ -224,9 +244,11 @@ public class SupplierSyncService {
           deliveryNote,
           description,
           extraConfig,
-          featured
+          featured,
+          ruleMode.name(),
+          ruleValue
         );
-        db.insertSku(productId, extractSkuName(c.name()), c.price(), 1);
+        db.insertSku(productId, extractSkuName(c.name()), c.price(), displayPrice, 1);
         db.upsertSupplierProduct(
           SUPPLIER_CODE,
           c.externalId(),

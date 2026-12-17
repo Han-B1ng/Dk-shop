@@ -240,7 +240,7 @@ class SupplierSyncTest {
       .andExpect(status().isOk())
       .andExpect(jsonPath("$.title").value("管理员自定义 ChatGPT 标题"))
       .andExpect(jsonPath("$.featured").value(false))
-      .andExpect(jsonPath("$.skus[0].price").value(159.0))
+      .andExpect(jsonPath("$.skus[0].price").value(169.0))
       .andExpect(jsonPath("$.formFields.length()").value(2));
   }
 }

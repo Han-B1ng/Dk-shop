@@ -6,6 +6,7 @@ import {
   api,
   ApiError,
   orders,
+  pricing,
   read,
   login,
   config,
@@ -13,10 +14,15 @@ import {
   profile,
   message,
   type Models,
+  type PricingSettings,
   type Product,
+  type ProductPricing,
+  type ProductPricingInput,
 } from "@shop/api-client";
 import ProductForm from "./ProductForm.vue";
 import OrderManagement from "./OrderManagement.vue";
+import PricingPanel from "./PricingPanel.vue";
+import PricingRuleEditor from "./PricingRuleEditor.vue";
 const credentials = reactive({
   username: "",
   password: "",
@@ -51,6 +57,10 @@ const data = ref<Models["Page"]>(),
   page = ref(1);
 const selected = ref<Product>(),
   editing = ref(false);
+const pricingPanel = ref<{ reload: () => Promise<void> }>();
+const pricingDrawer = ref(false);
+const drawerPricing = ref<ProductPricing>();
+const drawerSettings = ref<PricingSettings>();
 const group = ref({ id: 0, name: "", slug: "" });
 const fields = {
   name: "商城名称",
@@ -95,6 +105,28 @@ async function syncSupplier() {
     `获取 ${result.totalFetched} 款，新增 ${result.created} 款，更新 ${result.updated} 款，停用 ${result.deactivated} 款`,
   );
   await Promise.all([load(), loadSupplier(), categories().then((v) => (groups.value = v))]);
+}
+async function openPricing(item: Product) {
+  const [s, p] = await Promise.all([pricing.settings(), pricing.product(item.id)]);
+  drawerSettings.value = s;
+  drawerPricing.value = p;
+  pricingDrawer.value = true;
+}
+async function saveDrawerPricing(body: ProductPricingInput) {
+  if (!drawerPricing.value) return;
+  drawerPricing.value = await pricing.updateProduct(drawerPricing.value.productId, body);
+  ElMessage.success("加价规则已保存并更新展示价");
+  await load();
+}
+async function resetDrawerPricing() {
+  if (!drawerPricing.value) return;
+  drawerPricing.value = await pricing.resetProduct(drawerPricing.value.productId);
+  ElMessage.success("已重置为继承默认加价");
+  await load();
+}
+function onTabChange(name: string | number) {
+  if (name === "supplier") run(loadSupplier);
+  if (name === "pricing") pricingPanel.value?.reload();
 }
 async function init() {
   const user = await profile();
@@ -235,7 +267,7 @@ async function saveSite() {
     <el-tabs
       v-else
       v-model="tab"
-      @tab-change="(name: string | number) => name === 'supplier' && run(loadSupplier)"
+      @tab-change="onTabChange"
     >
       <el-tab-pane label="商品" name="products">
         <form class="row" @submit.prevent="run(() => load(1))">
@@ -262,9 +294,20 @@ async function saveSite() {
               row.status === "PUBLISHED" ? "已上架" : row.status === "DRAFT" ? "草稿" : "已下架"
             }}</template></el-table-column
           >
-          <el-table-column label="操作" width="220"
+          <el-table-column label="展示价" width="105">
+            <template #default="{ row }">{{
+              row.skus?.length ? `¥${Math.min(...row.skus.map((s: any) => s.price)).toFixed(2)}` : "—"
+            }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="290"
             ><template #default="{ row }">
               <el-button @click="open(row)">编辑 / 上下架</el-button
+              ><el-button
+                v-if="row.sourceType === 'SUPPLIER'"
+                type="primary"
+                plain
+                @click="run(() => openPricing(row))"
+                >加价规则</el-button
               ><el-button type="danger" link @click="run(() => remove(row))">删除</el-button>
             </template></el-table-column
           ></el-table
@@ -291,6 +334,28 @@ async function saveSite() {
             @close="editing = false"
           />
         </el-dialog>
+        <el-drawer
+          v-model="pricingDrawer"
+          title="分层加价规则"
+          size="min(520px, 94vw)"
+          destroy-on-close
+        >
+          <PricingRuleEditor
+            v-if="pricingDrawer && drawerPricing && drawerSettings"
+            :product="drawerPricing"
+            :settings="drawerSettings"
+            :busy="busy"
+            @save="(body) => run(() => saveDrawerPricing(body))"
+            @reset="run(resetDrawerPricing)"
+          />
+        </el-drawer>
+      </el-tab-pane>
+      <el-tab-pane label="加价规则" name="pricing" lazy>
+        <PricingPanel
+          ref="pricingPanel"
+          @error="handleError"
+          @updated="() => run(() => load())"
+        />
       </el-tab-pane>
       <el-tab-pane v-if="simulatedOrders" label="模拟交易" name="transactions" lazy>
         <OrderManagement @error="handleError" />

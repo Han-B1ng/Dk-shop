@@ -191,8 +191,11 @@ class OrdersApiTest {
     supplier.syncItems(List.of(initial));
     String slug = "hy-m3-it";
     var input = checkout(slug, Map.of());
-    String name = result(http.perform(get(BASE + "/products/" + slug))).get("skus").get(0).get("name").asText();
+    var sku = result(http.perform(get(BASE + "/products/" + slug))).get("skus").get(0);
+    String name = sku.get("name").asText();
+    BigDecimal displayPrice = sku.get("price").decimalValue();
     input.put("skuName", name);
+    input.put("expectedPrice", displayPrice);
     String no = result(write(post(ORDER), buyer, input)).get("orderNo").asText();
     String path = ORDER + "/" + no;
 
@@ -200,10 +203,10 @@ class OrdersApiTest {
     http.perform(get(BASE + "/products/" + slug)).andExpect(jsonPath("$.skus[0].stock").value(0));
     supplier.syncItems(List.of());
     http.perform(get(BASE + "/products/" + slug)).andExpect(jsonPath("$.purchasable").value(false));
-    pay(buyer, path, PRICE, "TIMEOUT")
+    pay(buyer, path, displayPrice, "TIMEOUT")
       .andExpect(jsonPath("$.paymentStatus").value("PAID"))
       .andExpect(jsonPath("$.deliveryStatus").value("UNKNOWN"));
-    pay(buyer, path, PRICE, "SUCCESS")
+    pay(buyer, path, displayPrice, "SUCCESS")
       .andExpect(jsonPath("$.deliveryStatus").value("UNKNOWN"))
       .andExpect(jsonPath("$.payments.length()").value(1));
     write(post(ADMIN + "/orders/" + no + "/complete"), admin, Map.of("content", "测试完成"))

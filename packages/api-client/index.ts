@@ -135,3 +135,26 @@ export const account = {
     });
   },
 };
+
+export type PricingSettings = Models["PricingSettings"];
+export type PricingSettingsInput = Models["PricingSettingsInput"];
+export type PricingSettingsUpdateResult = Models["PricingSettingsUpdateResult"];
+export type ProductPricing = Models["ProductPricingView"];
+export type SkuPricing = Models["SkuPricingView"];
+export type ProductPricingInput = Models["ProductPricingInput"];
+export type PriceRuleMode = Models["ProductPricingView"]["ruleMode"];
+export type DefaultMarkupMode = Models["PricingSettings"]["defaultMode"];
+
+export const pricing = {
+  settings: () => read(api.GET("/api/v1/admin/pricing/settings")),
+  updateSettings: (body: PricingSettingsInput) =>
+    read(api.PUT("/api/v1/admin/pricing/settings", { body })),
+  products: (q = "") =>
+    read(api.GET("/api/v1/admin/pricing/products", { params: { query: { q } } })),
+  product: (id: number) =>
+    read(api.GET("/api/v1/admin/pricing/products/{id}", { params: { path: { id } } })),
+  updateProduct: (id: number, body: ProductPricingInput) =>
+    read(api.PUT("/api/v1/admin/pricing/products/{id}", { params: { path: { id } }, body })),
+  resetProduct: (id: number) =>
+    read(api.POST("/api/v1/admin/pricing/products/{id}/reset", { params: { path: { id } } })),
+};

@@ -78,10 +78,10 @@ interface SupplierMapper {
     value = """
     insert into products(
       category_id,slug,title,summary,icon_text,cover_image,delivery_note,description,
-      extra_config,source_type,pricing_type,delivery_type,status,featured
+      extra_config,source_type,pricing_type,delivery_type,status,featured,price_rule_mode,price_rule_value
     ) values(
       #{categoryId},#{slug},#{title},#{summary},#{iconText},#{coverImage},#{deliveryNote},#{description},
-      cast(#{extraConfig} as jsonb),'SUPPLIER','COST_PLUS','API','PUBLISHED',#{featured}
+      cast(#{extraConfig} as jsonb),'SUPPLIER','COST_PLUS','API','PUBLISHED',#{featured},#{priceRuleMode},#{priceRuleValue}
     ) returning id
     """
   )
@@ -95,29 +95,24 @@ interface SupplierMapper {
     @Param("deliveryNote") String deliveryNote,
     @Param("description") String description,
     @Param("extraConfig") String extraConfig,
-    @Param("featured") boolean featured
+    @Param("featured") boolean featured,
+    @Param("priceRuleMode") String priceRuleMode,
+    @Param("priceRuleValue") BigDecimal priceRuleValue
   );
 
   @Insert(
-    "insert into product_skus(product_id,name,price,stock) values(#{productId},#{name},#{price},#{stock})"
+    "insert into product_skus(product_id,name,base_price,price,stock) values(#{productId},#{name},#{basePrice},#{price},#{stock})"
   )
   void insertSku(
     @Param("productId") long productId,
     @Param("name") String name,
+    @Param("basePrice") BigDecimal basePrice,
     @Param("price") BigDecimal price,
     @Param("stock") int stock
   );
 
-  @Update(
-    """
-    update product_skus set price = #{price}
-    where id = (select id from product_skus where product_id = #{productId} order by position_index,id limit 1)
-    """
-  )
-  int updateDefaultSku(
-    @Param("productId") long productId,
-    @Param("price") BigDecimal price
-  );
+  @Select("select count(*) from product_skus where product_id = #{productId}")
+  int countSkus(long productId);
 
   @Insert(
     """
