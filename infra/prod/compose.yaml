@@ -29,7 +29,6 @@ services:
   backend:
     image: ${SHOP_BACKEND_IMAGE:?load a release manifest}
     restart: unless-stopped
-    command: ["--shop.supplier.hongyu.base-url=http://127.0.0.1:1"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,7 +49,7 @@ services:
       SHOP_MAIL_STARTTLS: ${SHOP_MAIL_STARTTLS:-true}
       SHOP_MAIL_SSL: ${SHOP_MAIL_SSL:-false}
       SHOP_SIMULATED_ORDERS: "false"
-      SHOP_SUPPLIER_SYNC_ON_STARTUP: "false"
+      SHOP_SUPPLIER_SYNC_ON_STARTUP: ${SHOP_SUPPLIER_SYNC_ON_STARTUP:-true}
       MALL_APP_ID: ""
       MALL_APP_KEY: ""
       SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"

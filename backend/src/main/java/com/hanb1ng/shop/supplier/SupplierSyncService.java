@@ -15,7 +15,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Profile;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -264,7 +263,6 @@ public class SupplierSyncService {
   @Configuration(proxyBeanMethods = false)
   static class Startup {
     @Bean
-    @Profile("!prod")
     @ConditionalOnProperty(name = "shop.supplier.sync-on-startup", havingValue = "true", matchIfMissing = true)
     ApplicationRunner supplierStartupSync(
       SupplierSyncService service, @Value("${shop.orders.enabled:false}") boolean simulatedOrders

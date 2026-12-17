@@ -1,6 +1,6 @@
 # shopbiuix 生产部署
 
-生产域名为 `shop.hanb1ng.com`。宿主 Caddy 负责 HTTPS，并将该站转发到 `127.0.0.1:18180`。同一个 Web 镜像提供顾客站 `/`、管理站 `/admin/` 和同源 API `/api/`。Compose 项目名固定为 `shopbiuix-prod`。Java 21 后端和 PostgreSQL 17 在专用内网上通信，后端通过应用桥接网络连接 SMTP。数据库写入 `shopbiuix-prod_pg17`。当前生产只开放目录、咨询及相应管理功能，模拟订单、支付、采购和供应商启动同步关闭。
+生产域名为 `shop.hanb1ng.com`。宿主 Caddy 负责 HTTPS，并将该站转发到 `127.0.0.1:18180`。同一个 Web 镜像提供顾客站 `/`、管理站 `/admin/` 和同源 API `/api/`。Compose 项目名固定为 `shopbiuix-prod`。Java 21 后端和 PostgreSQL 17 在专用内网上通信，后端通过应用桥接网络连接 SMTP 与只读公开商品目录。数据库写入 `shopbiuix-prod_pg17`。当前生产只开放目录、公开参考价展示、咨询及相应管理功能，模拟订单、在线付款与商户自动采购关闭。
 
 ## 首次准备
 
@@ -11,7 +11,7 @@
 5. 北京 ECS 原飞书专用 Caddy 已停用，常规 Caddy 服务此前处于禁用状态。不要直接启用遗留的主配置。先核实网卡地址，商城片段默认绑定 172.27.32.147，可通过 Caddy 进程环境变量 SHOP_BIND_IP 调整，避免占用 Tailscale 地址。首次发布并通过回环探测后，将 `infra/caddy/shop.hanb1ng.com.caddy` 复制到宿主现有站点导入目录。若宿主暂无导入规则，由管理员在原有配置中添加一条独立的 `import` 指令。确保 Caddy 运行用户可写 `/var/log/caddy`，检查 DNS 和证书验证所需的入口。用实际主 Caddyfile 执行 `caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile`，验证成功后按实际服务状态启动独立实例或重载已运行的实例。
 6. 从外部访问 `https://shop.hanb1ng.com/`、`/admin/` 和 `/api/v1/site/config`，确认 HTTPS、管理站和读库接口正常。检查 `/api/v1/site/simulated-orders` 返回 `false`，核对商品列表。以 `admin` 登录后台配置生产目录，仅上架已核验的真实商品或服务。管理员用 `admin`、初始密码和管理员邮箱收到的验证码登录。上线验收还需验证顾客注册和密码找回能收到邮件。
 
-生产镜像使用自己的 Flyway V2 迁移来创建必需的站点配置行。开发 V2 的商品和 SKU 从生产镜像排除，两套迁移历史不可混用。应使用新的生产卷开始，并审核所有新增迁移是否包含样例或模拟数据。生产后端将供应商 API 地址固定为容器回环的未监听端口，且不传入商户凭证。供应商同步入口在代理层返回 403。
+生产镜像使用自己的 Flyway V2 迁移创建必需的站点配置（预置官方 Telegram 与 `shop@hanb1ng.com` 联系入口）及 3 项自营定制服务，排除开发 V2 的测试商品（`sample-template`、`mock-api`），两套迁移历史不可混用。应使用新的生产卷开始，并审核所有新增迁移是否包含模拟交易数据。生产后端默认开启只读公开参考价同步（`SHOP_SUPPLIER_SYNC_ON_STARTUP=true`），不传入商户采购凭证，所有商品均关闭在线付款，仅支持私信咨询。
 
 ## 构建、发布与回滚
 

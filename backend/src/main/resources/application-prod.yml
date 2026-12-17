@@ -7,4 +7,4 @@ springdoc:
 shop:
   auth.email-enabled: true
   orders.enabled: false
-  supplier.sync-on-startup: false
+  supplier.sync-on-startup: ${SHOP_SUPPLIER_SYNC_ON_STARTUP:true}

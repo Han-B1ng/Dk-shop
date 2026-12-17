@@ -33,7 +33,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
   "shop.auth.admin-password=",
   "shop.auth.email-enabled=false",
   "shop.orders.enabled=true",
-  "shop.supplier.sync-on-startup=true"
+  "shop.supplier.sync-on-startup=false"
 })
 @ActiveProfiles("prod")
 @AutoConfigureMockMvc
