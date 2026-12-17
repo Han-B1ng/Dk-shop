@@ -3,7 +3,7 @@ import { ref } from "vue";
 import type { Product } from "@shop/api-client";
 import { deliveries, productTitle, useShop } from "../shop";
 import Monogram from "./Monogram.vue";
-defineProps<{ product: Product; src?: string | null }>();
+defineProps<{ product: Product; src?: string | null; priority?: boolean }>();
 const shop = useShop();
 const emit = defineEmits<{ failed: [src: string] }>();
 const failed = ref("");
@@ -18,6 +18,9 @@ function reject(src: string) {
     :key="src"
     :src="src"
     referrerpolicy="no-referrer"
+    :loading="priority ? 'eager' : 'lazy'"
+    :fetchpriority="priority ? 'high' : undefined"
+    decoding="async"
     @error="reject(src)"
     :alt="productTitle(product, shop.simulatedOrders)"
     class="aspect-[16/10] w-full rounded-[10px] border border-line bg-panel object-contain"

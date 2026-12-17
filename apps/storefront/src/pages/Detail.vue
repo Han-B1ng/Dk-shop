@@ -41,8 +41,11 @@ onMounted(async () => {
   try {
     const data = await read(api.GET("/api/v1/products/{slug}", { params }));
     if (!visibleProduct(data, shop.simulatedOrders)) {
-      error.value = "商品不存在或已下架";
-      return;
+      await shop.init();
+      if (!visibleProduct(data, shop.simulatedOrders)) {
+        error.value = "商品不存在或已下架";
+        return;
+      }
     }
     p.value = data;
     const draft =
@@ -200,6 +203,7 @@ function copyLink() {
       <ProductStage
         :product="p"
         :src="currentImage"
+        priority
         @failed="failed.add($event)"
       />
       <div v-if="images.length > 1" class="flex gap-3 overflow-x-auto p-1">

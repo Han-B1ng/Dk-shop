@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hanb1ng.shop.supplier.SupplierAdapter;
 import java.util.HashMap;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,11 +30,18 @@ class Catalog {
   private final CatalogMapper db;
   private final SupplierAdapter supplier;
   private final ObjectMapper json;
+  private final CatalogCache cache;
 
   Catalog(CatalogMapper db, SupplierAdapter supplier, ObjectMapper json) {
+    this(db, supplier, json, new CatalogCache(0));
+  }
+
+  @Autowired
+  Catalog(CatalogMapper db, SupplierAdapter supplier, ObjectMapper json, CatalogCache cache) {
     this.db = db;
     this.supplier = supplier;
     this.json = json;
+    this.cache = cache;
   }
 
   String reason(Row p, List<Sku> skus) {
@@ -162,6 +170,13 @@ class Catalog {
   }
 
   public ProductView one(String slug, String username, boolean admin) {
+    if (!admin && (username == null || username.isEmpty())) {
+      return cache.detail(slug, () -> loadOne(slug, "", false));
+    }
+    return loadOne(slug, username, admin);
+  }
+
+  private ProductView loadOne(String slug, String username, boolean admin) {
     var row = db.find(slug, username, admin);
     if (row == null) throw missing();
     return views(List.of(row), admin).getFirst();
@@ -180,12 +195,33 @@ class Catalog {
     int page,
     int size
   ) {
+    String trimmedQuery = q.trim();
+    if (!admin && !favorites && (username == null || username.isEmpty())) {
+      var key = new CatalogCache.ListKey(category, trimmedQuery, delivery, services, featured, sort, page, size);
+      return cache.page(key, () -> loadList(false, "", false, category, trimmedQuery, delivery, services, featured, sort, page, size));
+    }
+    return loadList(admin, username, favorites, category, trimmedQuery, delivery, services, featured, sort, page, size);
+  }
+
+  private Page loadList(
+    boolean admin,
+    String username,
+    boolean favorites,
+    String category,
+    String trimmedQuery,
+    Delivery delivery,
+    boolean services,
+    boolean featured,
+    Sort sort,
+    int page,
+    int size
+  ) {
     var filter = new CatalogMapper.Filter(
       admin,
       username,
       favorites,
       category,
-      q.trim(),
+      trimmedQuery,
       delivery,
       services,
       featured,
@@ -235,6 +271,7 @@ class Catalog {
     }
     for (int i = 0; i < p.skus().size(); i++) db.addSku(id, p.skus().get(i), i);
     for (int i = 0; i < p.images().size(); i++) db.addImage(id, i, p.images().get(i));
+    cache.evictAll();
     return one(p.slug(), "", true);
   }
 

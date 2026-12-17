@@ -11,7 +11,7 @@ import {
 import ProductStage from "./ProductStage.vue";
 import StatusBadge from "./StatusBadge.vue";
 import Icon from "./Icon.vue";
-defineProps<{ p: Product }>();
+defineProps<{ p: Product; priority?: boolean }>();
 const shop = useShop();
 const toggle = useFavorite();
 </script>
@@ -21,7 +21,7 @@ const toggle = useFavorite();
       :to="'/products/' + p.slug"
       :aria-label="productTitle(p, shop.simulatedOrders)"
     >
-      <ProductStage :product="p" :src="p.coverImage" />
+      <ProductStage :product="p" :src="p.coverImage" :priority="priority" />
     </RouterLink>
     <div class="min-w-0 space-y-4 lg:py-3">
       <div class="flex items-center gap-3">

@@ -3,16 +3,17 @@ import { createPinia } from "pinia";
 import { createRouter, createWebHistory } from "vue-router";
 import App from "./App.vue";
 import Catalog from "./pages/Catalog.vue";
-import Detail from "./pages/Detail.vue";
-import Auth from "./pages/Auth.vue";
-import Account from "./pages/Account.vue";
-import Policy from "./pages/Policy.vue";
-import Checkout from "./pages/Checkout.vue";
-import Pay from "./pages/Pay.vue";
-import Orders from "./pages/Orders.vue";
-import OrderDetail from "./pages/OrderDetail.vue";
 import { useShop } from "./shop";
 import "./styles/main.css";
+
+const Detail = () => import("./pages/Detail.vue");
+const Auth = () => import("./pages/Auth.vue");
+const Account = () => import("./pages/Account.vue");
+const Policy = () => import("./pages/Policy.vue");
+const Checkout = () => import("./pages/Checkout.vue");
+const Pay = () => import("./pages/Pay.vue");
+const Orders = () => import("./pages/Orders.vue");
+const OrderDetail = () => import("./pages/OrderDetail.vue");
 
 const router = createRouter({
   history: createWebHistory(),
@@ -78,12 +79,18 @@ const router = createRouter({
 const app = createApp(App).use(createPinia());
 const shop = useShop();
 router.beforeEach(async (to) => {
-  await shop.init();
-  if (to.meta.simulatedOrder && !shop.simulatedOrders) {
+  const needsAuth = Boolean(to.meta.auth || to.name === "favorites");
+  const needsOrders = Boolean(to.meta.simulatedOrder);
+  if (needsAuth || needsOrders) {
+    await shop.init();
+  } else {
+    void shop.init();
+  }
+  if (needsOrders && !shop.simulatedOrders) {
     shop.notify("商城当前仅开放浏览与咨询");
     return { name: "products" };
   }
-  if ((to.meta.auth || to.name === "favorites") && !shop.user.username)
+  if (needsAuth && !shop.user.username)
     return { name: "login", query: { redirect: to.fullPath } };
 });
 app.use(router).mount("#app");

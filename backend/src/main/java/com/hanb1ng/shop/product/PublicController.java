@@ -4,19 +4,26 @@ import static com.hanb1ng.shop.product.Models.*;
 
 import jakarta.validation.constraints.*;
 import java.security.Principal;
+import java.time.Duration;
 import java.util.List;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1")
 public class PublicController {
 
+  private static final CacheControl PUBLIC_METADATA_CACHE = CacheControl.maxAge(Duration.ofSeconds(60)).cachePublic();
+
   private final Catalog catalog;
   private final CatalogMapper db;
+  private final CatalogCache cache;
 
-  PublicController(Catalog catalog, CatalogMapper db) {
+  PublicController(Catalog catalog, CatalogMapper db, CatalogCache cache) {
     this.catalog = catalog;
     this.db = db;
+    this.cache = cache;
   }
 
   private String name(Principal user) {
@@ -24,13 +31,13 @@ public class PublicController {
   }
 
   @GetMapping("/site/config")
-  public Site config() {
-    return db.site();
+  public ResponseEntity<Site> config() {
+    return ResponseEntity.ok().cacheControl(PUBLIC_METADATA_CACHE).body(cache.site(db::site));
   }
 
   @GetMapping("/categories")
-  public List<Category> categories() {
-    return db.categories();
+  public ResponseEntity<List<Category>> categories() {
+    return ResponseEntity.ok().cacheControl(PUBLIC_METADATA_CACHE).body(cache.categories(db::categories));
   }
 
   @GetMapping("/products")

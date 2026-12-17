@@ -5,6 +5,7 @@ import static java.util.stream.Collectors.groupingBy;
 import com.hanb1ng.shop.pricing.PricingMapper.ProductPricingRow;
 import com.hanb1ng.shop.pricing.PricingMapper.SkuPricingRow;
 import com.hanb1ng.shop.pricing.PricingModels.*;
+import com.hanb1ng.shop.product.CatalogCache;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -21,9 +22,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class PricingService {
 
   private final PricingMapper db;
+  private final CatalogCache cache;
 
-  public PricingService(PricingMapper db) {
+  public PricingService(PricingMapper db, CatalogCache cache) {
     this.db = db;
+    this.cache = cache;
   }
 
   public PricingSettings getSettings() {
@@ -60,6 +63,7 @@ public class PricingService {
         recalculatedSkus += skusUpdated;
       }
     }
+    cache.evictAll();
     return new PricingSettingsUpdateResult(updated, recalculatedProducts, recalculatedSkus);
   }
 
@@ -126,6 +130,7 @@ public class PricingService {
     PricingSettings settings = getSettings();
     ProductPricingRow refreshed = db.findSupplierProduct(productId);
     recalculateProductSkus(refreshed, settings);
+    cache.evictAll();
     return toView(refreshed, db.findSkusByProductId(productId), settings);
   }
 
@@ -139,6 +144,7 @@ public class PricingService {
     PricingSettings settings = getSettings();
     ProductPricingRow refreshed = db.findSupplierProduct(productId);
     recalculateProductSkus(refreshed, settings);
+    cache.evictAll();
     return toView(refreshed, db.findSkusByProductId(productId), settings);
   }
 
@@ -153,6 +159,7 @@ public class PricingService {
     if (product != null) {
       recalculateProductSkus(product, getSettings());
     }
+    cache.evictAll();
   }
 
   public BigDecimal calculateInitialDisplayPrice(

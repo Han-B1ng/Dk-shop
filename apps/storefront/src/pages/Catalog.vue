@@ -23,9 +23,30 @@ const shop = useShop(),
 const home = route.name === "home",
   services = route.name === "services",
   favorites = route.name === "favorites";
-const result = ref<Models["Page"]>(),
-  servicePicks = ref<Product[]>([]),
-  featured = ref<Product[]>([]);
+const rawResult = ref<Models["Page"]>(),
+  rawServicePicks = ref<Product[]>([]),
+  rawFeatured = ref<Product[]>([]);
+const catalogView = computed(() => {
+  if (!rawResult.value) {
+    return { result: undefined, featured: [] as Product[], servicePicks: [] as Product[] };
+  }
+  const visible = (p: Product) => visibleProduct(p, shop.simulatedOrders);
+  const items = rawResult.value.items.filter(visible);
+  // Share favorite state wherever a product appears on the homepage.
+  const byId = new Map(items.map((p) => [p.id, p]));
+  function shared(p: Product) {
+    if (!byId.has(p.id)) byId.set(p.id, p);
+    return byId.get(p.id)!;
+  }
+  return {
+    result: { ...rawResult.value, items },
+    featured: rawFeatured.value.filter(visible).map(shared),
+    servicePicks: rawServicePicks.value.filter(visible).map(shared),
+  };
+});
+const result = computed(() => catalogView.value.result);
+const featured = computed(() => catalogView.value.featured);
+const servicePicks = computed(() => catalogView.value.servicePicks);
 const priority = ["ai-goods", "recharge", "services"];
 const rank = (slug: string) =>
   priority.includes(slug) ? priority.indexOf(slug) : priority.length;
@@ -121,16 +142,9 @@ watch(
         home ? products({ services: true, size: 3 }) : undefined,
       ]);
       if (current) {
-        const visible = (p: Product) => visibleProduct(p, shop.simulatedOrders);
-        result.value = { ...data, items: data.items.filter(visible) };
-        // Share favorite state wherever a product appears on the homepage.
-        const byId = new Map(result.value.items.map((p) => [p.id, p]));
-        function shared(p: Product) {
-          if (!byId.has(p.id)) byId.set(p.id, p);
-          return byId.get(p.id)!;
-        }
-        featured.value = picks?.items.filter(visible).map(shared) || [];
-        servicePicks.value = custom?.items.filter(visible).map(shared) || [];
+        rawResult.value = data;
+        rawFeatured.value = picks?.items || [];
+        rawServicePicks.value = custom?.items || [];
       }
     } catch (e) {
       if (!current) return;

@@ -13,3 +13,4 @@ FROM nginx:alpine
 COPY infra/prod/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /build/apps/storefront/dist/ /usr/share/nginx/html/
 COPY --from=build /build/apps/admin/dist/ /usr/share/nginx/html/admin/
+RUN find /usr/share/nginx/html -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' \) -exec gzip -9 -k {} +

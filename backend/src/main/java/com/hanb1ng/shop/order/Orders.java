@@ -5,6 +5,7 @@ import static com.hanb1ng.shop.order.OrderModels.*;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hanb1ng.shop.product.CatalogCache;
 import com.hanb1ng.shop.product.Models.Delivery;
 import com.hanb1ng.shop.product.Models.FormField;
 import com.hanb1ng.shop.product.Models.Pricing;
@@ -35,11 +36,13 @@ class Orders {
   private final OrderStore db;
   private final ObjectMapper json;
   private final SupplierAdapter supplier;
+  private final CatalogCache cache;
 
-  Orders(OrderStore db, ObjectMapper json, SupplierAdapter supplier) {
+  Orders(OrderStore db, ObjectMapper json, SupplierAdapter supplier, CatalogCache cache) {
     this.db = db;
     this.json = json;
     this.supplier = supplier;
+    this.cache = cache;
   }
 
   @Transactional
@@ -81,6 +84,7 @@ class Orders {
       throw conflict("测试卡密库存不足");
     }
     db.event(no, "模拟订单已创建，库存已预留 15 分钟");
+    cache.evictAll();
     return db.view(no);
   }
 
@@ -121,6 +125,7 @@ class Orders {
     }
     db.payment(no, order.amount(), PaymentResult.SUCCESS);
     db.consumeStock(order.skuId());
+    cache.evictAll();
     db.event(no, "模拟支付成功");
     deliver(order, input.scenario());
     return db.view(no);
@@ -224,6 +229,7 @@ class Orders {
     if (order.delivery() == Delivery.LICENSE_KEY) db.releaseCode(order.no());
     db.transition(order.no(), status, PaymentStatus.UNPAID, DeliveryStatus.PENDING, null, null);
     db.event(order.no(), message);
+    cache.evictAll();
   }
 
   private void validateFields(String config, Map<String, String> submitted) {

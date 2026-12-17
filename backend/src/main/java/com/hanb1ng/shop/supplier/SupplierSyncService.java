@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hanb1ng.shop.pricing.PricingModels.PriceRuleMode;
 import com.hanb1ng.shop.pricing.PricingService;
+import com.hanb1ng.shop.product.CatalogCache;
 import com.hanb1ng.shop.product.Models.Attribute;
 import com.hanb1ng.shop.product.Models.FormField;
 import com.hanb1ng.shop.supplier.HongyuClient.HongyuCommodity;
@@ -97,17 +98,20 @@ public class SupplierSyncService {
   private final SupplierMapper db;
   private final PricingService pricing;
   private final ObjectMapper json;
+  private final CatalogCache cache;
 
   public SupplierSyncService(
     HongyuClient client,
     SupplierMapper db,
     PricingService pricing,
-    ObjectMapper json
+    ObjectMapper json,
+    CatalogCache cache
   ) {
     this.client = client;
     this.db = db;
     this.pricing = pricing;
     this.json = json;
+    this.cache = cache;
   }
 
   public SupplierStatus status() {
@@ -272,6 +276,7 @@ public class SupplierSyncService {
       }
     }
 
+    cache.evictAll();
     log.info(
       "Supplier sync finished: fetched={}, created={}, updated={}, deactivated={}",
       commodities.size(),

@@ -52,6 +52,7 @@ function cover(product: Product) {
           :src="cover(p)"
           referrerpolicy="no-referrer"
           loading="lazy"
+          decoding="async"
           alt=""
           @error="broken.add(p.coverImage!)"
         />

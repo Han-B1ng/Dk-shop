@@ -12,30 +12,36 @@ public class AdminController {
 
   private final CatalogMapper db;
   private final Catalog catalog;
+  private final CatalogCache cache;
 
-  AdminController(CatalogMapper db, Catalog catalog) {
+  AdminController(CatalogMapper db, Catalog catalog, CatalogCache cache) {
     this.db = db;
     this.catalog = catalog;
+    this.cache = cache;
   }
 
   @PutMapping("/site/config")
   public void saveConfig(@Valid @RequestBody Site input) {
     db.saveSite(input);
+    cache.evictAll();
   }
 
   @PostMapping("/categories")
   public void createCategory(@Valid @RequestBody CategoryInput input) {
     db.createCategory(input);
+    cache.evictAll();
   }
 
   @PutMapping("/categories/{id}")
   public void updateCategory(@PathVariable long id, @Valid @RequestBody CategoryInput input) {
     if (db.updateCategory(id, input) == 0) throw Catalog.missing();
+    cache.evictAll();
   }
 
   @DeleteMapping("/categories/{id}")
   public void deleteCategory(@PathVariable long id) {
     if (db.deleteCategory(id) == 0) throw Catalog.missing();
+    cache.evictAll();
   }
 
   @GetMapping("/products")
@@ -65,5 +71,6 @@ public class AdminController {
   @DeleteMapping("/products/{id}")
   public void deleteProduct(@PathVariable long id) {
     if (db.delete(id) == 0) throw Catalog.missing();
+    cache.evictAll();
   }
 }

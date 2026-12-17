@@ -134,7 +134,12 @@ async function open(contact: Contact) {
         <Icon :name="selected.kind" />
         <h2 id="contact-title">{{ selected.title }}</h2>
         <div v-if="selected.kind === 'telegram'" class="qr-frame">
-          <img src="/telegram-qr.png" alt="Telegram @HAN_B1NG 二维码" />
+          <img
+            src="/telegram-qr.png"
+            alt="Telegram @HAN_B1NG 二维码"
+            loading="lazy"
+            decoding="async"
+          />
         </div>
         <p class="account-line">{{ selected.account }}</p>
         <div class="modal-actions">

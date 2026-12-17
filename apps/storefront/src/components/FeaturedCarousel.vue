@@ -41,6 +41,7 @@ function goTo(index: number) {
         v-for="(product, index) in items"
         :key="product.id"
         :p="product"
+        :priority="index === 0"
         :inert="index !== current"
       />
     </div>
