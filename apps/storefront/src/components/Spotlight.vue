@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import type { Product } from "@shop/api-client";
 import {
   productTitle,
   productSummary,
+  productDisplayAttributes,
   price,
   syncTime,
   useFavorite,
@@ -11,9 +13,12 @@ import {
 import ProductStage from "./ProductStage.vue";
 import StatusBadge from "./StatusBadge.vue";
 import Icon from "./Icon.vue";
-defineProps<{ p: Product; priority?: boolean }>();
+const props = defineProps<{ p: Product; priority?: boolean }>();
 const shop = useShop();
 const toggle = useFavorite();
+const tags = computed(() =>
+  productDisplayAttributes(props.p, shop.simulatedOrders).slice(0, 3),
+);
 </script>
 <template>
   <article class="featured-slide">
@@ -33,15 +38,9 @@ const toggle = useFavorite();
       <p class="line-clamp-3 leading-6 text-muted">
         {{ productSummary(p, shop.simulatedOrders) }}
       </p>
-      <div
-        v-if="
-          p.attributes?.length &&
-          (shop.simulatedOrders || p.sourceType === 'SELF')
-        "
-        class="flex flex-wrap gap-2"
-      >
+      <div v-if="tags.length" class="flex flex-wrap gap-2">
         <span
-          v-for="a in p.attributes"
+          v-for="a in tags"
           :key="a.label"
           class="rounded-full border border-line bg-line px-3 py-1 text-xs"
           :title="a.label"
@@ -58,7 +57,7 @@ const toggle = useFavorite();
       </div>
       <div class="flex items-center gap-3">
         <RouterLink class="btn-primary" :to="'/products/' + p.slug"
-          >{{ shop.simulatedOrders ? "查看详情" : "查看咨询详情" }}
+          >{{ shop.simulatedOrders ? "查看详情" : "查看详情与咨询" }}
           <Icon name="arrow-right"
         /></RouterLink>
         <button

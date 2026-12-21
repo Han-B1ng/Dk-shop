@@ -6,6 +6,7 @@ import { useMotionBudget } from "./composables/useMotionBudget";
 import SiteFooter from "./components/SiteFooter.vue";
 import TopBar from "./components/TopBar.vue";
 import ToastMessage from "./components/ToastMessage.vue";
+import SupportDrawer from "./components/SupportDrawer.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -43,6 +44,7 @@ const idle = useMotionBudget(shell);
       <RouterView :key="route.path" />
     </main>
     <SiteFooter />
+    <SupportDrawer />
     <ToastMessage app />
   </div>
 </template>

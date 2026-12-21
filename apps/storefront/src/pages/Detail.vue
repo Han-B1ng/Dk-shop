@@ -11,7 +11,9 @@ import {
   visibleProduct,
   productTitle,
   productSummary,
+  productDisplayAttributes,
 } from "../shop";
+import { getServiceGuide } from "../services-content";
 import { canPurchase, testNotice, yuan } from "../order-flow";
 import Icon from "../components/Icon.vue";
 import StatusBadge from "../components/StatusBadge.vue";
@@ -87,8 +89,23 @@ const amount = computed(() =>
       price(p.value, sku.value ? index.value : undefined, shop.simulatedOrders),
 );
 const source = computed(() =>
-  p.value?.sourceType === "SELF" ? "自营" : "第三方",
+  p.value?.sourceType === "SELF" ? "自营服务" : "第三方数字商品",
 );
+const serviceGuide = computed(() =>
+  p.value?.sourceType === "SELF" ? getServiceGuide(p.value.slug) : undefined,
+);
+const displayAttributes = computed(() => {
+  if (!p.value) return [];
+  const base = productDisplayAttributes(p.value, shop.simulatedOrders);
+  if (base.length) return base;
+  if (serviceGuide.value) {
+    return [
+      { label: "参考周期", value: serviceGuide.value.timeline },
+      { label: "报价方式", value: serviceGuide.value.pricingHint },
+    ];
+  }
+  return [];
+});
 const currentImage = computed(() =>
   images.value.includes(photo.value) ? photo.value : images.value[0],
 );
@@ -160,6 +177,8 @@ function inquire(action: "telegram" | "copy") {
     }
   } else if (note.value.trim()) {
     lines.push("需求：" + note.value.trim());
+  } else if (serviceGuide.value) {
+    lines.push(...serviceGuide.value.inquiryPrompt);
   }
   const draft = lines.join("\n");
   if (action === "copy") return shop.copy(draft, "需求单");
@@ -225,13 +244,14 @@ function copyLink() {
         </button>
       </div>
       <dl
-        v-if="
-          p.attributes?.length &&
-          (shop.simulatedOrders || p.sourceType === 'SELF')
-        "
+        v-if="displayAttributes.length"
         class="panel grid grid-cols-2 gap-5"
       >
-        <div v-for="attr in p.attributes" :key="attr.label" class="space-y-1">
+        <div
+          v-for="attr in displayAttributes"
+          :key="attr.label"
+          class="space-y-1"
+        >
           <dt class="text-xs text-muted">{{ attr.label }}</dt>
           <dd class="font-semibold">{{ attr.value }}</dd>
         </div>
@@ -416,16 +436,42 @@ function copyLink() {
         <h2><span class="micro">01 /</span> 详细介绍</h2>
         <p class="mt-3 whitespace-pre-wrap text-muted">
           {{
-            !shop.simulatedOrders && p.sourceType === "SUPPLIER"
-              ? "请在咨询时告知所选规格与用途，以便确认适用条件、费用和后续安排。"
-              : p.description || p.summary
+            serviceGuide
+              ? serviceGuide.tagline
+              : !shop.simulatedOrders && p.sourceType === "SUPPLIER"
+                ? "本商品为第三方数字订阅，页面价格同步实时公开参考价。咨询时请告知所选规格与使用场景，以便核对当前库存、适用条件与最终报价。"
+                : p.description || p.summary
           }}
         </p>
+        <div v-if="serviceGuide" class="mt-5 grid gap-5 sm:grid-cols-2">
+          <div class="rounded-lg border border-line bg-panel p-4">
+            <h3 class="mb-2 text-sm font-semibold">适用场景</h3>
+            <ul class="list-disc space-y-1.5 pl-4 text-sm text-muted">
+              <li v-for="item in serviceGuide.scenarios" :key="item">
+                {{ item }}
+              </li>
+            </ul>
+          </div>
+          <div class="rounded-lg border border-line bg-panel p-4">
+            <h3 class="mb-2 text-sm font-semibold">标准交付清单</h3>
+            <ul class="list-disc space-y-1.5 pl-4 text-sm text-muted">
+              <li v-for="item in serviceGuide.deliverables" :key="item">
+                {{ item }}
+              </li>
+            </ul>
+          </div>
+        </div>
       </section>
       <section class="border-t border-line pt-6">
         <h2>
           <span class="micro">02 /</span>
-          {{ shop.simulatedOrders ? "交付流程" : "咨询流程" }}
+          {{
+            shop.simulatedOrders
+              ? "交付流程"
+              : serviceGuide
+                ? "合作流程与准备建议"
+                : "咨询流程"
+          }}
         </h2>
         <p
           v-if="shop.simulatedOrders"
@@ -446,15 +492,41 @@ function copyLink() {
           <li>确认订单后选择模拟支付场景。</li>
           <li>在订单详情查看模拟交付进度和结果。</li>
         </ol>
+        <template v-else-if="serviceGuide">
+          <ol class="mt-3 list-inside list-decimal space-y-2 text-muted">
+            <li>通过 Telegram 或复制需求单发送场景目标、参考样例与期望排期。</li>
+            <li>双方确认功能范围、交付物清单与固定报价后正式启动。</li>
+            <li>按里程碑演示进度，验收完成后移交源码与部署说明。</li>
+          </ol>
+          <div class="mt-4 rounded-lg border border-line bg-panel p-4">
+            <h3 class="mb-2 text-sm font-semibold">咨询前建议准备</h3>
+            <ul class="list-disc space-y-1.5 pl-4 text-sm text-muted">
+              <li v-for="item in serviceGuide.prepareItems" :key="item">
+                {{ item }}
+              </li>
+            </ul>
+          </div>
+        </template>
         <ol v-else class="mt-3 list-inside list-decimal space-y-2 text-muted">
-          <li>发送商品名称与所选规格，说明用途。</li>
-          <li>私信沟通适用条件、报价及后续安排。</li>
+          <li>选择感兴趣规格，点击「Telegram 咨询」或「复制需求单」。</li>
+          <li>私信核对当前库存、适用条件与最新报价后再决定是否安排。</li>
         </ol>
       </section>
       <section class="border-t border-line pt-6">
         <h2><span class="micro">03 /</span> 合作与售后须知</h2>
         <p class="mt-3 text-muted">
-          如需了解支持范围或反馈问题，请查看
+          {{
+            serviceGuide
+              ? "自营项目验收后默认提供 14 天原定功能范围的缺陷免费修复支持。"
+              : "咨询过程切勿发送主密码或验证码；如需了解支持范围或反馈问题，"
+          }}
+          请查看
+          <RouterLink
+            class="underline"
+            :to="{ name: 'policy', params: { document: 'terms' } }"
+            >用户协议</RouterLink
+          >
+          与
           <RouterLink
             class="underline"
             :to="{ name: 'policy', params: { document: 'after-sales' } }"

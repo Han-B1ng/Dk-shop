@@ -34,9 +34,31 @@ const settingsForm = reactive<{
 });
 const products = ref<ProductPricing[]>([]);
 const selectedId = ref<number | null>(null);
+const filterMode = ref<"ALL" | "CUSTOM" | "INHERIT" | "INVERTED">("ALL");
 
-const selectedProduct = computed(() =>
-  products.value.find((p) => p.productId === selectedId.value) ?? products.value[0] ?? null,
+function isCustomRule(p: ProductPricing) {
+  return p.ruleMode !== "INHERIT" || p.skus.some((s) => s.ruleMode !== "INHERIT");
+}
+
+const stats = computed(() => {
+  const total = products.value.length;
+  const custom = products.value.filter(isCustomRule).length;
+  const inverted = products.value.filter((p) => p.costInverted).length;
+  return { total, custom, inherit: total - custom, inverted };
+});
+
+const filteredProducts = computed(() => {
+  if (filterMode.value === "CUSTOM") return products.value.filter(isCustomRule);
+  if (filterMode.value === "INHERIT") return products.value.filter((p) => !isCustomRule(p));
+  if (filterMode.value === "INVERTED") return products.value.filter((p) => p.costInverted);
+  return products.value;
+});
+
+const selectedProduct = computed(
+  () =>
+    filteredProducts.value.find((p) => p.productId === selectedId.value) ??
+    filteredProducts.value[0] ??
+    null,
 );
 
 const globalModeOptions: { value: DefaultMarkupMode; label: string }[] = [
@@ -182,6 +204,13 @@ defineExpose({ reload: () => run(loadAll) });
 
     <div class="pricing-workspace">
       <aside class="product-picker">
+        <div class="picker-stats">
+          <span>共 <strong>{{ stats.total }}</strong> 款</span>
+          <span>单独定价 <strong>{{ stats.custom }}</strong></span>
+          <span :class="{ danger: stats.inverted > 0 }">
+            倒挂预警 <strong>{{ stats.inverted }}</strong>
+          </span>
+        </div>
         <form class="picker-search" @submit.prevent="run(searchProducts)">
           <el-input
             v-model="query"
@@ -191,9 +220,43 @@ defineExpose({ reload: () => run(loadAll) });
           />
           <el-button native-type="submit" :disabled="busy">搜索</el-button>
         </form>
+        <div class="picker-filters" role="group" aria-label="规则筛选">
+          <button
+            type="button"
+            class="filter-chip"
+            :class="{ active: filterMode === 'ALL' }"
+            @click="filterMode = 'ALL'"
+          >
+            全部 ({{ stats.total }})
+          </button>
+          <button
+            type="button"
+            class="filter-chip"
+            :class="{ active: filterMode === 'CUSTOM' }"
+            @click="filterMode = 'CUSTOM'"
+          >
+            已自定义 ({{ stats.custom }})
+          </button>
+          <button
+            type="button"
+            class="filter-chip"
+            :class="{ active: filterMode === 'INHERIT' }"
+            @click="filterMode = 'INHERIT'"
+          >
+            继承默认 ({{ stats.inherit }})
+          </button>
+          <button
+            type="button"
+            class="filter-chip"
+            :class="{ active: filterMode === 'INVERTED', warn: stats.inverted > 0 }"
+            @click="filterMode = 'INVERTED'"
+          >
+            倒挂 ({{ stats.inverted }})
+          </button>
+        </div>
         <div class="picker-list">
           <button
-            v-for="item in products"
+            v-for="item in filteredProducts"
             :key="item.productId"
             type="button"
             class="picker-item"
@@ -202,7 +265,7 @@ defineExpose({ reload: () => run(loadAll) });
           >
             <div class="picker-item-top">
               <span class="picker-title">{{ item.title }}</span>
-              <span class="picker-rule-tag" :class="{ custom: item.ruleMode !== 'INHERIT' }">
+              <span class="picker-rule-tag" :class="{ custom: isCustomRule(item) }">
                 {{ ruleBadgeText(item) }}
               </span>
             </div>
@@ -213,7 +276,13 @@ defineExpose({ reload: () => run(loadAll) });
               </strong>
             </div>
           </button>
-          <p v-if="!products.length" class="empty-tip">暂无供应商商品，请先在「供应商 API 同步」中同步。</p>
+          <p v-if="!filteredProducts.length" class="empty-tip">
+            {{
+              products.length
+                ? "当前筛选条件下暂无匹配商品。"
+                : "暂无供应商商品，请先在「供应商 API 同步」中同步。"
+            }}
+          </p>
         </div>
       </aside>
 
@@ -299,6 +368,52 @@ defineExpose({ reload: () => run(loadAll) });
 .picker-search {
   display: flex;
   gap: 8px;
+}
+.picker-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #6b7280;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.picker-stats strong {
+  color: #1f2329;
+}
+.picker-stats .danger strong {
+  color: #d93025;
+}
+.picker-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.filter-chip {
+  appearance: none;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: #4b5563;
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.filter-chip:hover {
+  border-color: #c6dcfb;
+}
+.filter-chip.active {
+  border-color: #007aff;
+  background: #eaf3ff;
+  color: #0b6ef6;
+  font-weight: 500;
+}
+.filter-chip.warn:not(.active) {
+  border-color: #fbc4c4;
+  color: #d93025;
 }
 .picker-list {
   display: flex;

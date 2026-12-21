@@ -125,7 +125,9 @@ class OrderStore {
 
   List<Locked> supplierChecks() {
     return sql.sql("""
-      select * from shop_orders where check_after <= now()
+      select * from shop_orders
+      where check_after <= now()
+        and not exists (select 1 from procurement_orders p where p.order_no = shop_orders.order_no)
       order by check_after limit 100 for no key update skip locked
       """).query(this::locked).list();
   }

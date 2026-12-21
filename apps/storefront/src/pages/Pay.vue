@@ -1,9 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { message, orders } from "@shop/api-client";
+import {
+  message,
+  orders,
+  payments,
+  type InitiatePaymentResponse,
+  type PaymentChannel,
+  type PaymentChannelStatus,
+} from "@shop/api-client";
 import Icon from "../components/Icon.vue";
 import { useOrder, useOrderClock } from "../composables/useOrder";
+import { useShop } from "../shop";
 import {
   canPay,
   deliveryStatuses,
@@ -15,6 +23,7 @@ import {
 
 const route = useRoute();
 const router = useRouter();
+const shop = useShop();
 const { order, orderNo, loading, error, load } = useOrder();
 const now = useOrderClock();
 const result = computed(() => route.name === "pay-result");
@@ -31,6 +40,23 @@ const countdown = computed(() => {
   return pad(Math.floor(seconds / 60)) + ":" + pad(seconds % 60);
 });
 const params = { orderNo };
+
+// Real payment channels (Alipay / WeChat / Manual QR)
+const channels = ref<PaymentChannelStatus[]>([]);
+const enabledChannels = computed(() => channels.value.filter((c) => c.enabled));
+const useRealPayment = computed(() => enabledChannels.value.length > 0);
+const selectedChannel = ref<PaymentChannel>("MANUAL_QR");
+const initiated = ref<InitiatePaymentResponse>();
+
+onMounted(async () => {
+  channels.value = await payments.channels();
+  const firstReady = enabledChannels.value.find((c) => c.configured) ?? enabledChannels.value[0];
+  if (firstReady) {
+    selectedChannel.value = firstReady.channel;
+  }
+});
+
+// Simulated payment fallback (dev/test only)
 const scenarios = [
   { value: "SUCCESS", label: "模拟成功" },
   { value: "FAIL", label: "模拟支付失败" },
@@ -39,6 +65,7 @@ const scenarios = [
 const scenario = ref<(typeof scenarios)[number]["value"]>("SUCCESS");
 const busy = ref(false);
 const payError = ref("");
+
 const resultCopy = computed(() => {
   const current = order.value;
   if (!current) return;
@@ -46,12 +73,12 @@ const resultCopy = computed(() => {
     const delivery = current.deliveryStatus;
     if (delivery === "UNKNOWN" || delivery === "MANUAL_REVIEW") {
       return {
-        title: "模拟支付成功，交付待确认",
-        text: "模拟交付结果需要核对，请在订单详情查看进度。此订单已支付，无需重试支付。",
+        title: "支付成功，交付核验中",
+        text: "订单已成功收款，当前正在核对或安排人工发货，请在订单详情查看进度，无需重复支付。",
       };
     }
     return {
-      title: "模拟支付成功",
+      title: useRealPayment.value ? "支付成功" : "模拟支付成功",
       text: deliveryStatuses[delivery] ?? delivery,
     };
   }
@@ -63,14 +90,45 @@ const resultCopy = computed(() => {
   }
   if (current.payments.some((payment) => payment.status === "FAIL")) {
     return {
-      title: "模拟支付失败",
-      text: "订单仍待支付。你可以在倒计时结束前重新模拟。",
+      title: "支付未完成",
+      text: "订单仍待支付。你可以在倒计时结束前重新发起支付。",
     };
   }
-  return { title: "待模拟支付", text: "请返回支付页选择模拟场景。" };
+  return { title: "待支付", text: "请返回支付页选择支付方式。" };
 });
 
-async function submit() {
+async function startRealPayment() {
+  const current = order.value;
+  if (!current || busy.value || !canPay(current)) return;
+  busy.value = true;
+  payError.value = "";
+  try {
+    initiated.value = await payments.initiate(orderNo, selectedChannel.value);
+  } catch (e) {
+    payError.value = message(e);
+    await load();
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function checkPaidStatus() {
+  if (busy.value) return;
+  busy.value = true;
+  payError.value = "";
+  try {
+    await load();
+    if (order.value?.paymentStatus === "PAID") {
+      await router.replace({ name: "pay-result", params });
+    } else {
+      shop.notify("暂未收到到账确认，如已扫码付款请稍后再试或等待管理员核验");
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function submitSimulated() {
   const current = order.value;
   if (!current || busy.value || !canPay(current)) return;
   busy.value = true;
@@ -97,9 +155,12 @@ async function submit() {
     </RouterLink>
   </nav>
   <section class="panel mx-auto max-w-xl space-y-5">
-    <h1>{{ result ? "支付结果" : "模拟支付" }}</h1>
-    <p class="notice-bar flex items-start gap-2">
+    <h1>{{ result ? "支付结果" : useRealPayment ? "收银台" : "模拟支付" }}</h1>
+    <p v-if="!useRealPayment" class="notice-bar flex items-start gap-2">
       <Icon name="shield" />{{ testNotice }}
+    </p>
+    <p v-else class="notice-bar flex items-start gap-2">
+      <Icon name="shield" />请选择收款渠道完成支付；人工收款码付款后请保留单号等待管理员核验确认。
     </p>
     <p v-if="loading" role="status" class="text-muted">正在读取订单…</p>
     <div v-if="error" class="space-y-3">
@@ -119,10 +180,99 @@ async function submit() {
         <strong class="price text-2xl">{{ yuan(order.amount) }}</strong>
       </div>
       <p v-if="payError" class="alert" role="alert">{{ payError }}</p>
+
+      <!-- Real Payment Flow -->
+      <div v-if="!result && payable && useRealPayment" class="space-y-5">
+        <div class="flex items-center justify-between gap-3">
+          <span class="inline-flex items-center gap-2 text-muted"
+            ><Icon name="clock" />剩余支付时间</span
+          >
+          <span class="price text-xl" role="timer">{{ countdown }}</span>
+        </div>
+
+        <form class="space-y-4" @submit.prevent="startRealPayment">
+          <fieldset class="space-y-2" :disabled="busy">
+            <legend class="mb-2 font-semibold">选择支付方式</legend>
+            <label
+              v-for="ch in enabledChannels"
+              :key="ch.channel"
+              class="field cursor-pointer justify-between has-checked:border-ink"
+              :class="{ 'opacity-60': !ch.configured }"
+            >
+              <span class="inline-flex items-center gap-2">
+                <input
+                  v-model="selectedChannel"
+                  class="h-auto! w-auto! accent-ink"
+                  type="radio"
+                  name="paymentChannel"
+                  :value="ch.channel"
+                  :disabled="!ch.configured"
+                />
+                <span>{{ ch.label }}</span>
+              </span>
+              <span class="text-xs text-muted">
+                {{ !ch.configured ? "待配置" : ch.manualConfirm ? "人工核验" : "实时回调" }}
+              </span>
+            </label>
+          </fieldset>
+          <button class="btn-primary w-full" :disabled="busy">
+            {{ busy ? "正在生成付款单…" : initiated ? "重新获取付款方式" : "去支付" }}
+          </button>
+        </form>
+
+        <div
+          v-if="initiated"
+          class="space-y-3 rounded-xl border border-line p-4"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-sm text-muted">付款单号</span>
+            <button
+              type="button"
+              class="font-mono text-sm underline"
+              @click="shop.copy(initiated.paymentNo, '付款单号')"
+            >
+              {{ initiated.paymentNo }}
+            </button>
+          </div>
+          <p v-if="initiated.instructions" class="text-sm leading-6 text-muted">
+            {{ initiated.instructions }}
+          </p>
+          <div v-if="initiated.qrImageUrl" class="flex justify-center py-2">
+            <img
+              :src="initiated.qrImageUrl"
+              alt="收款码"
+              class="max-h-56 rounded-lg border border-line object-contain"
+            />
+          </div>
+          <div v-if="initiated.payUrl" class="space-y-2">
+            <p class="text-xs text-muted">支付链接（可使用对应 App 扫码或打开）：</p>
+            <p class="break-all rounded bg-black/5 p-2 font-mono text-xs">
+              {{ initiated.payUrl }}
+            </p>
+            <button
+              type="button"
+              class="btn-secondary w-full"
+              @click="shop.copy(initiated.payUrl, '支付链接')"
+            >
+              复制支付链接
+            </button>
+          </div>
+          <button
+            type="button"
+            class="btn-primary w-full"
+            :disabled="busy"
+            @click="checkPaidStatus"
+          >
+            {{ busy ? "正在查询…" : "我已完成付款，刷新状态" }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Simulated Payment Fallback (Dev/Test only) -->
       <form
-        v-if="!result && payable"
+        v-else-if="!result && payable"
         class="space-y-5"
-        @submit.prevent="submit"
+        @submit.prevent="submitSimulated"
       >
         <div class="flex items-center justify-between gap-3">
           <span class="inline-flex items-center gap-2 text-muted"
@@ -152,6 +302,7 @@ async function submit() {
           {{ busy ? "模拟处理中…" : "确认模拟支付" }}
         </button>
       </form>
+
       <div v-else-if="resultCopy" class="space-y-3">
         <h2>{{ resultCopy.title }}</h2>
         <p class="leading-6 text-muted">{{ resultCopy.text }}</p>
@@ -161,7 +312,7 @@ async function submit() {
           v-if="result && payable"
           class="btn-primary"
           :to="{ name: 'pay', params }"
-          >继续模拟支付</RouterLink
+          >继续支付</RouterLink
         >
         <RouterLink class="btn-secondary" :to="{ name: 'order-detail', params }"
           >查看订单详情</RouterLink

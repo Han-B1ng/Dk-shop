@@ -6,6 +6,7 @@ const links = [
   ["/", "首页"],
   ["/products", "商品"],
   ["/services", "服务"],
+  ["/support", "客服中心"],
   ...Object.entries(policies).map(([document, { title }]) => [
     "/policies/" + document,
     title,

@@ -64,6 +64,10 @@ function goTo(index: number) {
           @click="goTo(index)"
         ></button>
       </div>
+      <span class="card-number tabular-nums" aria-live="polite"
+        >{{ String(current + 1).padStart(2, "0") }} /
+        {{ String(items.length).padStart(2, "0") }}</span
+      >
       <button
         type="button"
         class="icon-button"

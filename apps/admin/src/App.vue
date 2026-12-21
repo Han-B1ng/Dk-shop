@@ -23,6 +23,8 @@ import ProductForm from "./ProductForm.vue";
 import OrderManagement from "./OrderManagement.vue";
 import PricingPanel from "./PricingPanel.vue";
 import PricingRuleEditor from "./PricingRuleEditor.vue";
+import SupportPanel from "./SupportPanel.vue";
+import PaymentProcurementPanel from "./PaymentProcurementPanel.vue";
 const credentials = reactive({
   username: "",
   password: "",
@@ -58,6 +60,8 @@ const data = ref<Models["Page"]>(),
 const selected = ref<Product>(),
   editing = ref(false);
 const pricingPanel = ref<{ reload: () => Promise<void> }>();
+const supportPanel = ref<{ reload: () => Promise<void> }>();
+const paymentProcurementPanel = ref<{ reload: () => Promise<void> }>();
 const pricingDrawer = ref(false);
 const drawerPricing = ref<ProductPricing>();
 const drawerSettings = ref<PricingSettings>();
@@ -127,6 +131,8 @@ async function resetDrawerPricing() {
 function onTabChange(name: string | number) {
   if (name === "supplier") run(loadSupplier);
   if (name === "pricing") pricingPanel.value?.reload();
+  if (name === "support") supportPanel.value?.reload();
+  if (name === "payment-procurement") paymentProcurementPanel.value?.reload();
 }
 async function init() {
   const user = await profile();
@@ -359,6 +365,15 @@ async function saveSite() {
       </el-tab-pane>
       <el-tab-pane v-if="simulatedOrders" label="模拟交易" name="transactions" lazy>
         <OrderManagement @error="handleError" />
+      </el-tab-pane>
+      <el-tab-pane label="客服工单与知识库" name="support" lazy>
+        <SupportPanel ref="supportPanel" @error="handleError" />
+      </el-tab-pane>
+      <el-tab-pane label="收款与采购" name="payment-procurement" lazy>
+        <PaymentProcurementPanel
+          ref="paymentProcurementPanel"
+          @error="handleError"
+        />
       </el-tab-pane>
       <el-tab-pane label="供应商 API 同步" name="supplier">
         <div class="row">

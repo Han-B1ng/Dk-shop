@@ -17,6 +17,7 @@ const links = computed(() => [
   { path: "/", label: "首页" },
   { path: "/products", label: "商品" },
   { path: "/services", label: "服务" },
+  { path: "/support", label: "客服" },
   { path: "/favorites", label: "收藏" },
   ...(shop.simulatedOrders ? [{ path: "/orders", label: "订单" }] : []),
 ]);
@@ -29,6 +30,8 @@ const identity = computed(() => {
       return "PRODUCT DETAILS";
     case "services":
       return "CUSTOM SERVICES";
+    case "support":
+      return "AI SUPPORT & TICKETS";
     case "favorites":
       return "SAVED ITEMS";
     case "checkout":

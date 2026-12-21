@@ -19,6 +19,34 @@ springdoc.api-docs.version: openapi_3_0
 shop:
   orders:
     enabled: ${SHOP_SIMULATED_ORDERS:false}
+  payment:
+    enabled: ${SHOP_PAYMENT_ENABLED:false}
+    notify-base-url: ${SHOP_PAYMENT_NOTIFY_BASE_URL:}
+    alipay:
+      enabled: ${SHOP_ALIPAY_ENABLED:false}
+      app-id: ${SHOP_ALIPAY_APP_ID:}
+      private-key: ${SHOP_ALIPAY_PRIVATE_KEY:}
+      alipay-public-key: ${SHOP_ALIPAY_PUBLIC_KEY:}
+      gateway-url: ${SHOP_ALIPAY_GATEWAY_URL:https://openapi.alipay.com/gateway.do}
+    wechat:
+      enabled: ${SHOP_WECHAT_ENABLED:false}
+      mch-id: ${SHOP_WECHAT_MCH_ID:}
+      app-id: ${SHOP_WECHAT_APP_ID:}
+      mch-serial-no: ${SHOP_WECHAT_MCH_SERIAL_NO:}
+      private-key: ${SHOP_WECHAT_PRIVATE_KEY:}
+      api-v3-key: ${SHOP_WECHAT_API_V3_KEY:}
+      platform-public-key: ${SHOP_WECHAT_PLATFORM_PUBLIC_KEY:}
+      api-base-url: ${SHOP_WECHAT_API_BASE_URL:https://api.mch.weixin.qq.com}
+    manual-qr:
+      enabled: ${SHOP_MANUAL_QR_ENABLED:true}
+      qr-image-url: ${SHOP_MANUAL_QR_IMAGE_URL:}
+      instructions: ${SHOP_MANUAL_QR_INSTRUCTIONS:请扫码完成付款并在备注中填写付款单号，付款后等待管理员人工核验确认}
+  procurement:
+    enabled: ${SHOP_PROCUREMENT_ENABLED:false}
+    dry-run: ${SHOP_PROCUREMENT_DRY_RUN:true}
+    min-profit-amount: ${SHOP_PROCUREMENT_MIN_PROFIT:1.00}
+    max-query-attempts: ${SHOP_PROCUREMENT_MAX_QUERY_ATTEMPTS:6}
+    query-retry-interval-seconds: ${SHOP_PROCUREMENT_QUERY_RETRY_SECONDS:15}
   supplier:
     sync-on-startup: ${SHOP_SUPPLIER_SYNC_ON_STARTUP:true}
     hongyu:
@@ -38,3 +66,9 @@ shop:
     from: ${SHOP_MAIL_FROM:}
     starttls: ${SHOP_MAIL_STARTTLS:true}
     ssl: ${SHOP_MAIL_SSL:false}
+  support:
+    deepseek:
+      base-url: ${SHOP_DEEPSEEK_BASE_URL:https://api.deepseek.com}
+      api-key: ${SHOP_DEEPSEEK_API_KEY:}
+      model: ${SHOP_DEEPSEEK_MODEL:deepseek-chat}
+      timeout-seconds: ${SHOP_DEEPSEEK_TIMEOUT:30}

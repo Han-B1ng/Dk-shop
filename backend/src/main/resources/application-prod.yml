@@ -7,4 +7,7 @@ springdoc:
 shop:
   auth.email-enabled: true
   orders.enabled: false
+  payment.enabled: ${SHOP_PAYMENT_ENABLED:false}
+  procurement.enabled: ${SHOP_PROCUREMENT_ENABLED:false}
+  procurement.dry-run: ${SHOP_PROCUREMENT_DRY_RUN:true}
   supplier.sync-on-startup: ${SHOP_SUPPLIER_SYNC_ON_STARTUP:true}

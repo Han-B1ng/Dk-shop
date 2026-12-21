@@ -4,11 +4,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -49,6 +51,16 @@ public class HongyuClient {
     String stockText,
     boolean inStock,
     List<RawWidget> widgets
+  ) {}
+
+  public record HongyuOrderResult(
+    String requestNo,
+    String supplierOrderNo,
+    String remoteStatus,
+    boolean delivered,
+    boolean failed,
+    String deliveryContent,
+    String message
   ) {}
 
   private record CacheEntry(List<HongyuCommodity> items, Instant fetchedAt) {}
@@ -185,6 +197,99 @@ public class HongyuClient {
     );
   }
 
+  public BigDecimal quoteTotalCost(String code, int num) {
+    JsonNode data = valuation(code, num);
+    BigDecimal cost = firstPrice(data, "amount", "total_price", "price", "money", "cost");
+    if (cost == null || cost.signum() < 0) {
+      throw new SupplierFetchException("鸿宇询价返回缺少有效价格字段");
+    }
+    return cost.setScale(2, RoundingMode.HALF_UP);
+  }
+
+  public HongyuOrderResult createOrder(
+    String requestNo,
+    String code,
+    int num,
+    String contact,
+    Map<String, String> extraFields
+  ) {
+    if (requestNo == null || !requestNo.matches("^[0-9]{18}$")) {
+      throw new IllegalArgumentException("request_no 必须为 18 位数字");
+    }
+    if (code == null || code.isBlank() || num <= 0) {
+      throw new IllegalArgumentException("商品编码和数量必须有效");
+    }
+    Map<String, String> params = new TreeMap<>();
+    params.put("request_no", requestNo);
+    params.put("code", code.trim());
+    params.put("num", Integer.toString(num));
+    if (contact != null && !contact.isBlank()) {
+      params.put("contact", contact.trim());
+    }
+    if (extraFields != null) {
+      for (var entry : extraFields.entrySet()) {
+        if (entry.getKey() != null && !entry.getKey().isBlank() && entry.getValue() != null) {
+          params.putIfAbsent(entry.getKey(), entry.getValue());
+        }
+      }
+    }
+    JsonNode data = postMerchant("order.create", "/shared/order/create", params);
+    return parseOrderResult(requestNo, data);
+  }
+
+  public HongyuOrderResult queryOrder(String requestNo) {
+    if (requestNo == null || !requestNo.matches("^[0-9]{18}$")) {
+      throw new IllegalArgumentException("request_no 必须为 18 位数字");
+    }
+    JsonNode data = postMerchant("order.query", "/shared/order/query", Map.of("request_no", requestNo));
+    return parseOrderResult(requestNo, data);
+  }
+
+  private HongyuOrderResult parseOrderResult(String requestNo, JsonNode data) {
+    String supplierOrderNo = firstText(data, "trade_no", "order_no", "id");
+    String remoteStatus = firstText(data, "status", "delivery_status", "state");
+    String deliveryContent = firstText(data, "secret", "card", "cards", "content", "delivery_content");
+    String msg = firstText(data, "msg", "message");
+
+    String upper = remoteStatus == null ? "" : remoteStatus.trim().toUpperCase(Locale.ROOT);
+    boolean delivered = "1".equals(upper)
+      || "SUCCESS".equals(upper)
+      || "COMPLETED".equals(upper)
+      || "DELIVERED".equals(upper)
+      || (deliveryContent != null && !deliveryContent.isBlank());
+    boolean failed = "FAILED".equals(upper)
+      || "CLOSED".equals(upper)
+      || "CANCELLED".equals(upper)
+      || "REFUNDED".equals(upper)
+      || "-1".equals(upper);
+
+    return new HongyuOrderResult(requestNo, supplierOrderNo, remoteStatus, delivered, failed, deliveryContent, msg);
+  }
+
+  private BigDecimal firstPrice(JsonNode node, String... keys) {
+    if (node == null || node.isNull() || node.isMissingNode()) return null;
+    if (node.isNumber() || node.isTextual()) {
+      return parsePrice(node);
+    }
+    for (String k : keys) {
+      BigDecimal v = parsePrice(node.path(k));
+      if (v != null) return v;
+    }
+    return null;
+  }
+
+  private static String firstText(JsonNode node, String... keys) {
+    if (node == null || node.isNull() || node.isMissingNode()) return null;
+    for (String k : keys) {
+      JsonNode child = node.path(k);
+      if (!child.isMissingNode() && !child.isNull()) {
+        String text = child.isTextual() ? child.asText().trim() : child.toString();
+        if (!text.isEmpty() && !"null".equals(text)) return text;
+      }
+    }
+    return null;
+  }
+
   private JsonNode postMerchant(String op, String path, Map<String, String> extraParams) {
     if (!isMerchantConfigured()) {
       throw new IllegalStateException("商户密钥未配置，当前运行在公开参考价模式");
@@ -246,7 +351,23 @@ public class HongyuClient {
         Map.of("ok", false, "error", "InterruptedException", "durationMs", durationMs)
       );
       throw new SupplierFetchException("商户接口请求被中断", e);
-    } catch (IOException | RuntimeException e) {
+    } catch (HttpTimeoutException e) {
+      long durationMs = (System.nanoTime() - started) / 1_000_000L;
+      recordLog(
+        "hongyu.merchant." + op,
+        statusCode,
+        Map.of("ok", false, "error", "HttpTimeoutException", "durationMs", durationMs)
+      );
+      throw new SupplierTimeoutException("商户接口请求超时，状态未知，需先查单: " + op, e);
+    } catch (IOException e) {
+      long durationMs = (System.nanoTime() - started) / 1_000_000L;
+      recordLog(
+        "hongyu.merchant." + op,
+        statusCode,
+        Map.of("ok", false, "error", e.getClass().getSimpleName(), "durationMs", durationMs)
+      );
+      throw new SupplierTimeoutException("商户接口网络异常，状态未知，需先查单: " + e.getClass().getSimpleName(), e);
+    } catch (RuntimeException e) {
       long durationMs = (System.nanoTime() - started) / 1_000_000L;
       recordLog(
         "hongyu.merchant." + op,
@@ -397,6 +518,13 @@ public class HongyuClient {
     }
 
     public SupplierFetchException(String message, Throwable cause) {
+      super(message, cause);
+    }
+  }
+
+  public static class SupplierTimeoutException extends SupplierFetchException {
+
+    public SupplierTimeoutException(String message, Throwable cause) {
       super(message, cause);
     }
   }

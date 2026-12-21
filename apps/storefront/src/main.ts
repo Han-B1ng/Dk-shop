@@ -5,8 +5,10 @@ import App from "./App.vue";
 import Catalog from "./pages/Catalog.vue";
 import { useShop } from "./shop";
 import "./styles/main.css";
+import "./styles/support.css";
 
 const Detail = () => import("./pages/Detail.vue");
+const Support = () => import("./pages/Support.vue");
 const Auth = () => import("./pages/Auth.vue");
 const Account = () => import("./pages/Account.vue");
 const Policy = () => import("./pages/Policy.vue");
@@ -28,6 +30,7 @@ const router = createRouter({
     { path: "/products", name: "products", component: Catalog },
     { path: "/products/:slug", name: "detail", component: Detail },
     { path: "/services", name: "services", component: Catalog },
+    { path: "/support", name: "support", component: Support },
     { path: "/favorites", name: "favorites", component: Catalog },
     {
       path: "/checkout",

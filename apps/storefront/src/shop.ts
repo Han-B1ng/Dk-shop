@@ -4,12 +4,14 @@ import { computed, ref } from "vue";
 import {
   ApiError,
   orders,
+  payments,
   api,
   profile,
   config,
   categories,
   message,
   type Models,
+  type PaymentChannelStatus,
   type Product,
 } from "@shop/api-client";
 import type { CheckoutDraft } from "./order-flow";
@@ -22,6 +24,10 @@ export const useShop = defineStore("shop", () => {
   const toast = ref("");
   const saving = ref(new Set<string>());
   const simulatedOrders = ref(false);
+  const paymentChannels = ref<PaymentChannelStatus[]>([]);
+  const realPaymentsEnabled = computed(() =>
+    paymentChannels.value.some((c) => c.enabled),
+  );
   const checkout = ref<CheckoutDraft>();
   let timer: number | undefined;
   function notify(text: string) {
@@ -38,10 +44,21 @@ export const useShop = defineStore("shop", () => {
     }
   }
   const announcement = computed(() => {
-    if (!simulatedOrders.value)
-      return "商城开放商品展示与私信咨询，暂未开通在线交易。";
-    const configured = site.value?.announcement;
-    return configured === "本地示例 · 仅开放咨询，暂未开通在线交易"
+    const configured = site.value?.announcement?.trim();
+    const isLocalPlaceholder =
+      !configured ||
+      configured === "本地示例 · 仅开放咨询，暂未开通在线交易";
+    if (realPaymentsEnabled.value) {
+      return isLocalPlaceholder
+        ? "在线收款已开启，支持扫码支付与人工核验。"
+        : configured;
+    }
+    if (!simulatedOrders.value) {
+      return isLocalPlaceholder
+        ? "精选 AI 数字订阅与自营技术服务 · 支持私信确认规格、实时报价与定制需求"
+        : configured;
+    }
+    return isLocalPlaceholder
       ? "本地模拟交易 · 仅使用测试信息，不扣款、不实际发货"
       : configured;
   });
@@ -53,6 +70,7 @@ export const useShop = defineStore("shop", () => {
         profile().then((value) => (user.value = value)),
         categories().then((value) => (groups.value = value)),
         orders.enabled().then((value) => (simulatedOrders.value = value)),
+        payments.channels().then((value) => (paymentChannels.value = value)),
       ]);
       const failed = results.find((result) => result.status === "rejected");
       error.value = failed ? message(failed.reason) : "";
@@ -89,6 +107,8 @@ export const useShop = defineStore("shop", () => {
     saving,
     checkout,
     simulatedOrders,
+    paymentChannels,
+    realPaymentsEnabled,
   };
 });
 export const deliveries = {
@@ -106,22 +126,124 @@ export function visibleProduct(p: Product, simulatedOrders: boolean) {
   );
 }
 
+const BRAND_NORMALIZATIONS: [RegExp, string][] = [
+  [/\bchatgpt\b/gi, "ChatGPT"],
+  [/\bopenai\b/gi, "OpenAI"],
+  [/\bclaude\b/gi, "Claude"],
+  [/\bgemini\b/gi, "Gemini"],
+  [/\bmidjourney\b/gi, "Midjourney"],
+  [/\bperplexity\b/gi, "Perplexity"],
+  [/\bcursor\b/gi, "Cursor"],
+  [/\bgrok\b/gi, "Grok"],
+  [/\bcanva\b/gi, "Canva"],
+  [/\bcapcut\b/gi, "CapCut"],
+  [/\byoutube\b/gi, "YouTube"],
+  [/\bheygen\b/gi, "HeyGen"],
+  [/\bkling\b/gi, "Kling"],
+  [/\bmicrosoft\b/gi, "Microsoft"],
+  [/\bgoogle\b/gi, "Google"],
+  [/\bplus\b/gi, "Plus"],
+  [/\bpro\b/gi, "Pro"],
+  [/\bmax\b/gi, "Max"],
+  [/\bteam\b/gi, "Team"],
+];
+
+function cleanSupplierTitle(raw: string) {
+  let text = raw
+    .replace(/^[\p{Extended_Pictographic}\p{So}\uFE0F\u200D\s]+/gu, "")
+    .replace(
+      /24\s*小时自动|现货秒发|官方直充|自助充值|自动发货|自动发卡|即时交付|官方代充|官方充值|官方|秒发|直充|代充|充值|包售后|全网最低/g,
+      " ",
+    )
+    .replace(/【\s*】|\(\s*\)|（\s*）|\[\s*\]/g, " ")
+    .replace(/[\s/·|—-]+$/g, "")
+    .replace(/^[\s/·|—-]+/g, "")
+    .replace(/\s*([/|·—-])\s*\1+/g, " $1 ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  for (const [pattern, label] of BRAND_NORMALIZATIONS) {
+    text = text.replace(pattern, label);
+  }
+  return text || "数字商品";
+}
+
+function detectSupplierBrand(p: Product) {
+  const fromAttr = p.attributes?.find((a) => a.label === "适用品牌")?.value;
+  if (fromAttr && fromAttr !== "数字服务") return fromAttr;
+  const text = `${p.title} ${p.slug}`.toLowerCase();
+  if (text.includes("chatgpt") || text.includes("gpt") || text.includes("codex"))
+    return "ChatGPT / OpenAI";
+  if (text.includes("claude")) return "Claude";
+  if (text.includes("gemini")) return "Gemini";
+  if (text.includes("cursor")) return "Cursor";
+  if (text.includes("grok")) return "Grok";
+  if (text.includes("midjourney")) return "Midjourney";
+  if (text.includes("perplexity")) return "Perplexity";
+  if (text.includes("kling") || text.includes("可灵")) return "可灵 AI";
+  if (text.includes("canva")) return "Canva";
+  if (text.includes("capcut") || text.includes("剪映")) return "CapCut";
+  if (text.includes("youtube") || text.includes("油管")) return "YouTube";
+  if (text.includes("heygen")) return "HeyGen";
+  if (text.includes("microsoft") || text.includes("office")) return "Microsoft 365";
+  if (text.includes("google") || text.includes("谷歌")) return "Google";
+  return "";
+}
+
+function detectSupplierPeriod(p: Product) {
+  const fromAttr = p.attributes?.find((a) => a.label === "规格周期")?.value;
+  if (fromAttr && fromAttr !== "标准规格") return fromAttr;
+  const text = p.title.toLowerCase();
+  if (/年费|年卡|12\s*个月|1年/.test(text)) return "年卡 / 12 个月";
+  if (/季卡|3\s*个月/.test(text)) return "季卡 / 3 个月";
+  if (/月卡|月费|一个月|1\s*个月|30\s*天/.test(text)) return "月卡 / 30 天";
+  if (/点数|额度|美刀|接码|扫码/.test(text)) return "按次 / 额度";
+  return "";
+}
+
+export function categoryLabel(
+  category: Models["Category"],
+  simulatedOrders: boolean,
+) {
+  if (!simulatedOrders && category.slug === "recharge") return "账号与订阅";
+  if (category.slug === "ai-goods" && category.name === "AI 商品")
+    return "AI 数字商品";
+  if (category.slug === "services" && category.name === "定制服务")
+    return "自营技术服务";
+  return category.name;
+}
+
 export function productTitle(p: Product, simulatedOrders: boolean) {
   if (simulatedOrders || p.sourceType !== "SUPPLIER") return p.title;
-  return (
-    p.title
-      .replace(
-        /官方|自动发货|自动发卡|即时交付|秒发|自助充值|充值|直充|代充/g,
-        "",
-      )
-      .trim() || "数字商品"
-  );
+  return cleanSupplierTitle(p.title);
 }
 
 export function productSummary(p: Product, simulatedOrders: boolean) {
-  return !simulatedOrders && p.sourceType === "SUPPLIER"
-    ? "第三方数字商品 · 可私信了解规格与报价"
-    : p.summary;
+  if (simulatedOrders || p.sourceType !== "SUPPLIER") return p.summary;
+  const brand = detectSupplierBrand(p);
+  const period = detectSupplierPeriod(p);
+  const parts = [brand, period].filter(Boolean);
+  if (parts.length) {
+    return `${parts.join(" · ")} · 支持私信确认当前规格与报价`;
+  }
+  return "第三方数字订阅 · 支持私信确认当前规格、适用条件与报价";
+}
+
+export function productDisplayAttributes(
+  p: Product,
+  simulatedOrders: boolean,
+) {
+  if (simulatedOrders || p.sourceType === "SELF") {
+    return p.attributes || [];
+  }
+  const attrs: { label: string; value: string }[] = [];
+  const brand = detectSupplierBrand(p);
+  const period = detectSupplierPeriod(p);
+  if (brand) attrs.push({ label: "适用品牌", value: brand });
+  if (period) attrs.push({ label: "规格周期", value: period });
+  attrs.push({ label: "报价方式", value: "实时公开参考价" });
+  attrs.push({ label: "确认方式", value: "私信核对后安排" });
+  return attrs;
 }
 
 export function price(p: Product, index?: number, simulatedOrders = true) {

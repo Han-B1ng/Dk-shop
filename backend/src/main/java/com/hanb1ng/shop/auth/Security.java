@@ -48,6 +48,7 @@ class Security {
     HttpSessionSecurityContextRepository sessions, AccountSessions activeSessions, AuthSettings settings
   ) throws Exception {
     return http
+      .csrf(c -> c.ignoringRequestMatchers("/api/v1/payments/notify/**"))
       .securityContext(c -> c.securityContextRepository(sessions))
       .addFilterAfter(activeSessions.validationFilter(), SecurityContextHolderFilter.class)
       .requestCache(c -> c.disable())
@@ -57,12 +58,27 @@ class Security {
         }
         a.requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
           .requestMatchers(
-            "/api/v1/account/**", "/api/v1/favorites/**", "/api/v1/auth/logout", "/api/v1/orders", "/api/v1/orders/**"
+            "/api/v1/account/**",
+            "/api/v1/favorites/**",
+            "/api/v1/auth/logout",
+            "/api/v1/orders",
+            "/api/v1/orders/**",
+            "/api/v1/support/tickets",
+            "/api/v1/support/tickets/**",
+            "/api/v1/support/sessions/*/claim"
           ).authenticated()
           .requestMatchers(HttpMethod.GET, "/api/v1/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**")
           .permitAll()
           .requestMatchers(
-            HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/code", "/api/v1/auth/reset"
+            HttpMethod.POST,
+            "/api/v1/auth/register",
+            "/api/v1/auth/login",
+            "/api/v1/auth/code",
+            "/api/v1/auth/reset",
+            "/api/v1/support/sessions",
+            "/api/v1/support/sessions/*/messages",
+            "/api/v1/payments/notify/alipay",
+            "/api/v1/payments/notify/wechat"
           ).permitAll()
           .anyRequest().denyAll();
       })

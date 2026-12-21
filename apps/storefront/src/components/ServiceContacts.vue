@@ -101,8 +101,10 @@ async function open(contact: Contact) {
   <div class="share-strip service-strip" @pointermove="moveSpotlight">
     <span class="share-decoration" aria-hidden="true">✳</span>
     <div>
-      <h3>定制咨询</h3>
-      <p>通过 Telegram 发送需求和期望交付时间。</p>
+      <h3>一对一需求咨询</h3>
+      <p>
+        发来你的使用场景、参考样例或期望上线时间，沟通方案与报价后再决定是否启动合作。
+      </p>
     </div>
     <button
       type="button"

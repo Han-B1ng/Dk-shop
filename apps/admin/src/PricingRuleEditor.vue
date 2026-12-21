@@ -133,6 +133,25 @@ function formatMoney(v: number) {
 function unitSuffix(mode: PriceRuleMode) {
   return mode === "PERCENT_MARKUP" ? "%" : "元";
 }
+
+function marginSummary(basePrice: number, displayPrice: number) {
+  const diff = Math.round((displayPrice - basePrice) * 100) / 100;
+  const pct = basePrice > 0 ? Math.round((diff / basePrice) * 1000) / 10 : 0;
+  const sign = diff >= 0 ? "+" : "";
+  return `${sign}¥${diff.toFixed(2)} (${sign}${pct.toFixed(1)}%)`;
+}
+
+const quickPresets: { label: string; mode: PriceRuleMode; value: number }[] = [
+  { label: "+¥10", mode: "FIXED_MARKUP", value: 10 },
+  { label: "+¥20", mode: "FIXED_MARKUP", value: 20 },
+  { label: "+15%", mode: "PERCENT_MARKUP", value: 15 },
+  { label: "+25%", mode: "PERCENT_MARKUP", value: 25 },
+];
+
+function applyQuickPreset(mode: PriceRuleMode, value: number) {
+  form.ruleMode = mode;
+  form.ruleValue = value;
+}
 </script>
 
 <template>
@@ -153,8 +172,24 @@ function unitSuffix(mode: PriceRuleMode) {
       <div class="rule-heading">商品级规则</div>
       <div class="estimate-row">
         <span class="estimate-pill" :class="{ inverted: productCostInverted }">
-          预计展示价 {{ formatMoney(productEstimate) }}
+          预计展示价 ¥{{ formatMoney(productEstimate) }}
         </span>
+        <span class="margin-text" :class="{ inverted: productCostInverted }">
+          毛利 {{ marginSummary(product.referencePrice, productEstimate) }}
+        </span>
+      </div>
+      <div class="preset-row">
+        <span class="preset-label">快捷加价：</span>
+        <button
+          v-for="preset in quickPresets"
+          :key="preset.label"
+          type="button"
+          class="preset-chip"
+          :disabled="busy"
+          @click="applyQuickPreset(preset.mode, preset.value)"
+        >
+          {{ preset.label }}
+        </button>
       </div>
       <div class="rule-control-row">
         <el-select
@@ -198,7 +233,13 @@ function unitSuffix(mode: PriceRuleMode) {
           class="estimate-pill"
           :class="{ inverted: estimatePrice(sku.basePrice, sku.ruleMode, sku.ruleValue) < sku.basePrice }"
         >
-          预计展示价 {{ formatMoney(estimatePrice(sku.basePrice, sku.ruleMode, sku.ruleValue)) }}
+          预计展示价 ¥{{ formatMoney(estimatePrice(sku.basePrice, sku.ruleMode, sku.ruleValue)) }}
+        </span>
+        <span
+          class="margin-text"
+          :class="{ inverted: estimatePrice(sku.basePrice, sku.ruleMode, sku.ruleValue) < sku.basePrice }"
+        >
+          毛利 {{ marginSummary(sku.basePrice, estimatePrice(sku.basePrice, sku.ruleMode, sku.ruleValue)) }}
         </span>
         <el-tag
           v-if="estimatePrice(sku.basePrice, sku.ruleMode, sku.ruleValue) < sku.basePrice"
@@ -308,6 +349,44 @@ function unitSuffix(mode: PriceRuleMode) {
   background: #fef0f0;
   border-color: #fbc4c4;
   color: #d93025;
+}
+.margin-text {
+  font-size: 12px;
+  color: #16a34a;
+  font-weight: 500;
+}
+.margin-text.inverted {
+  color: #d93025;
+}
+.preset-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.preset-label {
+  font-size: 12px;
+  color: #6b7280;
+}
+.preset-chip {
+  appearance: none;
+  border: 1px solid #e5e7eb;
+  background: #f8fafc;
+  color: #374151;
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.preset-chip:hover:not(:disabled) {
+  border-color: #007aff;
+  background: #eaf3ff;
+  color: #0b6ef6;
+}
+.preset-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .rule-control-row {
   display: flex;

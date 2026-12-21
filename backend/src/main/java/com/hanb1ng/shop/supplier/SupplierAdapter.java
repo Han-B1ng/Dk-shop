@@ -23,23 +23,25 @@ class HongyuSupplierAdapter implements SupplierAdapter {
 
   private final SupplierMapper db;
   private final PricingService pricing;
-  private final boolean simulatedOrders;
+  private final boolean ordersEnabled;
 
   HongyuSupplierAdapter(
     SupplierMapper db,
     PricingService pricing,
     @Value("${shop.orders.enabled:false}") boolean simulatedOrders,
+    @Value("${shop.payment.enabled:false}") boolean realPayments,
     Environment environment
   ) {
     this.db = db;
     this.pricing = pricing;
-    this.simulatedOrders = simulatedOrders && !environment.acceptsProfiles(Profiles.of("prod"));
+    boolean sim = simulatedOrders && !environment.acceptsProfiles(Profiles.of("prod"));
+    this.ordersEnabled = sim || realPayments;
   }
 
   @Override
   public boolean available(long productId) {
     if (pricing.hasCostInversion(productId)) return false;
-    if (!simulatedOrders) return false;
+    if (!ordersEnabled) return false;
     var mapped = db.findByProductId(productId);
     return mapped == null || mapped.remoteActive();
   }

@@ -1,0 +1,371 @@
+import { defineStore } from "pinia";
+import { ref } from "vue";
+import {
+  ApiError,
+  message,
+  support,
+  type SupportCreateTicketInput,
+  type SupportKbArticle,
+  type SupportMessage,
+  type SupportSessionDetail,
+  type SupportSessionSummary,
+  type SupportStatus,
+  type SupportTicketDetail,
+  type SupportTicketDraftCard,
+  type SupportTicketStatus,
+  type SupportTicketSummary,
+  type SupportTicketType,
+} from "@shop/api-client";
+import { useShop } from "./shop";
+
+const GUEST_TOKEN_KEY = "shop_support_guest_token";
+const ACTIVE_SESSION_KEY = "shop_support_active_session";
+
+function readStorage(key: string) {
+  try {
+    return window.localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeStorage(key: string, value: string) {
+  try {
+    if (value) window.localStorage.setItem(key, value);
+    else window.localStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export const ticketTypeLabels: Record<SupportTicketType, string> = {
+  AFTER_SALES: "售后问题",
+  TOPUP_REQUEST: "代充需求",
+  CUSTOM_REQUEST: "定制需求",
+  CONSULTATION: "购买咨询",
+};
+
+export const ticketStatusLabels: Record<SupportTicketStatus, string> = {
+  OPEN: "待处理",
+  IN_PROGRESS: "处理中",
+  WAITING_USER: "待你回复",
+  RESOLVED: "已解决",
+  CLOSED: "已关闭",
+};
+
+export const kbCategoryLabels: Record<string, string> = {
+  FAQ: "常见问题",
+  PURCHASE: "购买与付款",
+  AFTER_SALES: "售后保障",
+  CUSTOM: "代充与定制",
+};
+
+export const useSupport = defineStore("support", () => {
+  const shop = useShop();
+
+  const drawerOpen = ref(false);
+  const status = ref<SupportStatus>();
+  const guestToken = ref(readStorage(GUEST_TOKEN_KEY));
+  const sessions = ref<SupportSessionSummary[]>([]);
+  const activeSession = ref<SupportSessionDetail | null>(null);
+  const sending = ref(false);
+  const loadingSessions = ref(false);
+  const loadingSession = ref(false);
+
+  const tickets = ref<SupportTicketSummary[]>([]);
+  const activeTicket = ref<SupportTicketDetail | null>(null);
+  const loadingTickets = ref(false);
+  const loadingTicket = ref(false);
+  const submittingTicket = ref(false);
+  const pendingDraft = ref<SupportTicketDraftCard | null>(null);
+
+  const kbArticles = ref<SupportKbArticle[]>([]);
+  const loadingKb = ref(false);
+
+  function setGuestToken(token: string) {
+    guestToken.value = token;
+    writeStorage(GUEST_TOKEN_KEY, token);
+  }
+
+  function setActiveSessionId(sessionNo: string) {
+    writeStorage(ACTIVE_SESSION_KEY, sessionNo);
+  }
+
+  async function loadStatus() {
+    try {
+      status.value = await support.status();
+    } catch {
+      // ignore non-critical status fetch failure
+    }
+  }
+
+  async function loadSessions() {
+    loadingSessions.value = true;
+    try {
+      sessions.value = await support.listSessions(
+        shop.user.username ? null : guestToken.value || null,
+      );
+    } catch (e) {
+      shop.notify(message(e));
+    } finally {
+      loadingSessions.value = false;
+    }
+  }
+
+  async function openSession(sessionNo: string) {
+    loadingSession.value = true;
+    try {
+      const detail = await support.getSession(
+        sessionNo,
+        shop.user.username ? null : guestToken.value || null,
+      );
+      activeSession.value = detail;
+      setActiveSessionId(detail.sessionNo);
+    } catch {
+      activeSession.value = null;
+      setActiveSessionId("");
+    } finally {
+      loadingSession.value = false;
+    }
+  }
+
+  async function startNewSession(sourcePath?: string) {
+    loadingSession.value = true;
+    try {
+      const detail = await support.createSession(
+        { sourcePath },
+        shop.user.username ? null : guestToken.value || null,
+      );
+      if (detail.guestToken && !shop.user.username) {
+        setGuestToken(detail.guestToken);
+      }
+      activeSession.value = detail;
+      setActiveSessionId(detail.sessionNo);
+      await loadSessions();
+      return detail;
+    } catch (e) {
+      shop.notify(message(e));
+      return null;
+    } finally {
+      loadingSession.value = false;
+    }
+  }
+
+  async function ensureActiveSession(sourcePath?: string) {
+    if (activeSession.value) return activeSession.value;
+    const saved = readStorage(ACTIVE_SESSION_KEY);
+    if (saved) {
+      await openSession(saved);
+      if (activeSession.value) return activeSession.value;
+    }
+    return startNewSession(sourcePath);
+  }
+
+  async function claimGuestSessionIfNeeded() {
+    if (!shop.user.username || !guestToken.value) return;
+    const target = activeSession.value?.sessionNo || readStorage(ACTIVE_SESSION_KEY);
+    if (!target) return;
+    try {
+      await support.claimSession(target, guestToken.value);
+      await loadSessions();
+      await openSession(target);
+    } catch {
+      // Session may already be claimed or belong to another user; ignore silently
+    }
+  }
+
+  async function sendMessage(text: string, sourcePath?: string) {
+    const trimmed = text.trim();
+    if (!trimmed || sending.value) return;
+    sending.value = true;
+    try {
+      const session = await ensureActiveSession(sourcePath);
+      if (!session) return;
+
+      const optimistic: SupportMessage = {
+        id: -Date.now(),
+        role: "USER",
+        content: trimmed,
+        metadata: {
+          products: [],
+          comparisons: [],
+          ticketDraft: null,
+          handoff: null,
+          toolsUsed: [],
+        },
+        createdAt: new Date().toISOString(),
+      };
+      session.messages = [...session.messages, optimistic];
+
+      const result = await support.sendMessage(
+        session.sessionNo,
+        { content: trimmed, sourcePath },
+        shop.user.username ? null : guestToken.value || null,
+      );
+
+      session.title = result.session.title;
+      session.handoffRequested = result.session.handoffRequested;
+      session.updatedAt = result.session.updatedAt;
+      session.messages = [
+        ...session.messages.filter((m) => m.id !== optimistic.id),
+        result.userMessage,
+        result.assistantMessage,
+      ];
+
+      const idx = sessions.value.findIndex(
+        (s) => s.sessionNo === result.session.sessionNo,
+      );
+      if (idx >= 0) sessions.value.splice(idx, 1, result.session);
+      else sessions.value.unshift(result.session);
+    } catch (e) {
+      if (activeSession.value) {
+        activeSession.value.messages = activeSession.value.messages.filter(
+          (m) => m.id > 0,
+        );
+      }
+      shop.notify(message(e));
+    } finally {
+      sending.value = false;
+    }
+  }
+
+  function openDrawer(sourcePath?: string) {
+    drawerOpen.value = true;
+    void loadStatus();
+    void ensureActiveSession(sourcePath);
+  }
+
+  function closeDrawer() {
+    drawerOpen.value = false;
+  }
+
+  async function loadKb(q = "") {
+    loadingKb.value = true;
+    try {
+      kbArticles.value = await support.kb(q);
+    } catch (e) {
+      shop.notify(message(e));
+    } finally {
+      loadingKb.value = false;
+    }
+  }
+
+  async function loadTickets(filterStatus?: SupportTicketStatus) {
+    if (!shop.user.username) {
+      tickets.value = [];
+      activeTicket.value = null;
+      return;
+    }
+    loadingTickets.value = true;
+    try {
+      tickets.value = await support.listTickets(filterStatus);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        shop.clearSession();
+        tickets.value = [];
+      } else {
+        shop.notify(message(e));
+      }
+    } finally {
+      loadingTickets.value = false;
+    }
+  }
+
+  async function openTicket(ticketNo: string) {
+    loadingTicket.value = true;
+    try {
+      activeTicket.value = await support.getTicket(ticketNo);
+    } catch (e) {
+      shop.notify(message(e));
+    } finally {
+      loadingTicket.value = false;
+    }
+  }
+
+  async function createTicket(input: SupportCreateTicketInput) {
+    submittingTicket.value = true;
+    try {
+      const created = await support.createTicket({
+        ...input,
+        sessionNo: input.sessionNo ?? activeSession.value?.sessionNo ?? null,
+      });
+      activeTicket.value = created;
+      pendingDraft.value = null;
+      await loadTickets();
+      shop.notify(`工单已提交，编号 ${created.ticketNo}`);
+      return created;
+    } catch (e) {
+      shop.notify(message(e));
+      return null;
+    } finally {
+      submittingTicket.value = false;
+    }
+  }
+
+  async function replyTicket(ticketNo: string, content: string) {
+    if (!content.trim()) return null;
+    submittingTicket.value = true;
+    try {
+      const updated = await support.replyTicket(ticketNo, content.trim());
+      activeTicket.value = updated;
+      await loadTickets();
+      shop.notify("回复已发送");
+      return updated;
+    } catch (e) {
+      shop.notify(message(e));
+      return null;
+    } finally {
+      submittingTicket.value = false;
+    }
+  }
+
+  async function closeTicket(ticketNo: string) {
+    submittingTicket.value = true;
+    try {
+      const updated = await support.closeTicket(ticketNo);
+      activeTicket.value = updated;
+      await loadTickets();
+      shop.notify("工单已关闭");
+      return updated;
+    } catch (e) {
+      shop.notify(message(e));
+      return null;
+    } finally {
+      submittingTicket.value = false;
+    }
+  }
+
+  return {
+    drawerOpen,
+    status,
+    guestToken,
+    sessions,
+    activeSession,
+    sending,
+    loadingSessions,
+    loadingSession,
+    tickets,
+    activeTicket,
+    loadingTickets,
+    loadingTicket,
+    submittingTicket,
+    pendingDraft,
+    kbArticles,
+    loadingKb,
+    loadStatus,
+    loadSessions,
+    openSession,
+    startNewSession,
+    ensureActiveSession,
+    claimGuestSessionIfNeeded,
+    sendMessage,
+    openDrawer,
+    closeDrawer,
+    loadKb,
+    loadTickets,
+    openTicket,
+    createTicket,
+    replyTicket,
+    closeTicket,
+  };
+});

@@ -11,7 +11,8 @@ import {
   type Product,
   ApiError,
 } from "@shop/api-client";
-import { useShop, deliveries, visibleProduct } from "../shop";
+import { useShop, deliveries, visibleProduct, categoryLabel } from "../shop";
+import { serviceWorkflowSteps } from "../services-content";
 import Icon from "../components/Icon.vue";
 import ChapterHeading from "../components/ChapterHeading.vue";
 import ServiceContacts from "../components/ServiceContacts.vue";
@@ -82,11 +83,7 @@ const filtered = computed(() =>
     sort.value !== "latest",
   ),
 );
-const steps = [
-  ["说明需求", "发来使用场景、参考样例和期望时间。"],
-  ["确认报价", "一起确定功能范围、交付清单与预算。"],
-  ["沟通安排", "讨论排期、验收方式与后续支持。"],
-];
+const steps = serviceWorkflowSteps;
 function choose(slug: string) {
   category.value = slug;
   filter();
@@ -199,8 +196,8 @@ watch(
         level="h1"
       />
       <p class="section-intro">
-        想搭建网站、连接现有工具，或把重复工作交给
-        AI？从一个具体场景开始，一起确定方案和报价。
+        面向个人开发者、独立创作者与轻量团队提供一对一技术定制：涵盖网站搭建、第三方接口与自动化流程，以及可控的
+        AI 知识库助手。确认需求范围、交付清单与固定报价后再启动开发。
       </p>
     </template>
     <div v-else class="route-heading">
@@ -231,11 +228,7 @@ watch(
           :aria-pressed="category === c.slug"
           @click="choose(c.slug)"
         >
-          {{
-            !shop.simulatedOrders && c.slug === "recharge"
-              ? "账号与订阅"
-              : c.name
-          }}
+          {{ categoryLabel(c, shop.simulatedOrders) }}
         </button>
       </div>
       <div class="filter-controls">
@@ -244,7 +237,7 @@ watch(
           <input
             v-model="q"
             maxlength="120"
-            placeholder="搜索商品"
+            placeholder="搜索商品名称或品牌（如 ChatGPT、Claude、网站定制）"
             aria-label="搜索商品"
           />
           <button
@@ -286,8 +279,7 @@ watch(
         /></label>
       </div>
       <div v-if="filtered" class="flex items-center gap-3 text-xs text-muted">
-        <span v-if="shop.simulatedOrders && result && !busy"
-          >共 {{ result.total }} 项</span
+        <span v-if="result && !busy">共 {{ result.total }} 项</span
         ><RouterLink class="btn-ghost" :to="route.path"
           ><Icon name="reset" />重置</RouterLink
         >
@@ -334,10 +326,8 @@ watch(
           <Icon name="arrow-left" />
         </button>
         <span class="font-mono"
-          >{{ page
-          }}<template v-if="shop.simulatedOrders">
-            / {{ Math.max(1, Math.ceil(result.total / result.size)) }}</template
-          ></span
+          >{{ page }} /
+          {{ Math.max(1, Math.ceil(result.total / result.size)) }}</span
         >
         <button
           class="btn-secondary round"
@@ -365,8 +355,8 @@ watch(
       <ChapterHeading index="04" label="PROJECT WORKFLOW" title="合作流程" />
       <ol class="social-grid workflow-grid">
         <li
-          v-for="([title, note], index) in steps"
-          :key="title"
+          v-for="(step, index) in steps"
+          :key="step.title"
           class="social-card"
         >
           <div class="social-top card-number">
@@ -376,11 +366,29 @@ watch(
             />
           </div>
           <div class="social-body">
-            <h3>{{ title }}</h3>
-            <p>{{ note }}</p>
+            <h3>{{ step.title }}</h3>
+            <p>{{ step.note }}</p>
           </div>
         </li>
       </ol>
+      <p class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
+        <span>合作前可提前查阅：</span>
+        <RouterLink
+          class="underline hover:text-ink"
+          :to="{ name: 'policy', params: { document: 'terms' } }"
+          >用户协议</RouterLink
+        >
+        <RouterLink
+          class="underline hover:text-ink"
+          :to="{ name: 'policy', params: { document: 'privacy' } }"
+          >隐私说明</RouterLink
+        >
+        <RouterLink
+          class="underline hover:text-ink"
+          :to="{ name: 'policy', params: { document: 'after-sales' } }"
+          >售后说明</RouterLink
+        >
+      </p>
     </section>
     <section class="chapter">
       <ChapterHeading index="05" label="CONTACT" title="联系我" />

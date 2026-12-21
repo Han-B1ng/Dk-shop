@@ -16,8 +16,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Profile;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -25,8 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
-@Profile("!prod")
-@ConditionalOnProperty(name = "shop.orders.enabled", havingValue = "true")
+@Conditional(OrdersEnabledCondition.class)
 class Orders {
 
   private static final Duration RESERVATION = Duration.ofMinutes(15);
@@ -37,12 +38,21 @@ class Orders {
   private final ObjectMapper json;
   private final SupplierAdapter supplier;
   private final CatalogCache cache;
+  private final boolean simulatedOrdersEnabled;
 
-  Orders(OrderStore db, ObjectMapper json, SupplierAdapter supplier, CatalogCache cache) {
+  Orders(
+    OrderStore db,
+    ObjectMapper json,
+    SupplierAdapter supplier,
+    CatalogCache cache,
+    @Value("${shop.orders.enabled:false}") boolean simulatedOrders,
+    Environment environment
+  ) {
     this.db = db;
     this.json = json;
     this.supplier = supplier;
     this.cache = cache;
+    this.simulatedOrdersEnabled = simulatedOrders && !environment.acceptsProfiles(Profiles.of("prod"));
   }
 
   @Transactional
@@ -111,6 +121,9 @@ class Orders {
 
   @Transactional
   public Order pay(String username, UUID no, Pay input) {
+    if (!simulatedOrdersEnabled) {
+      throw missing("模拟支付已关闭，请使用在线支付接口");
+    }
     var order = lock(no, username);
     if (expireIfDue(order) || order.status() == Status.CLOSED) return db.view(no);
     if (order.amount().compareTo(input.amount()) != 0) throw conflict("模拟支付金额与订单金额不符");
@@ -201,6 +214,7 @@ class Orders {
   @Scheduled(fixedDelay = 1000)
   @Transactional
   public void checkSupplierOrders() {
+    if (!simulatedOrdersEnabled) return;
     for (var order : db.supplierChecks()) {
       db.event(order.no(), "模拟供应商查单未确认交付结果");
       db.transition(order.no(), Status.PROCESSING, PaymentStatus.PAID, DeliveryStatus.MANUAL_REVIEW, null, null);
