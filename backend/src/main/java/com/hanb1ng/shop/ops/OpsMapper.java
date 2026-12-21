@@ -16,8 +16,6 @@ public interface OpsMapper {
     String productSlug,
     String serviceTitle,
     String contactInfo,
-    String budgetRange,
-    String expectedTimeline,
     String detail,
     ServiceRequestStatus status,
     String adminReply,
@@ -33,15 +31,13 @@ public interface OpsMapper {
     affectData = true,
     value = """
     insert into service_requests(
-      request_no, user_id, product_slug, service_title, contact_info,
-      budget_range, expected_timeline, detail
+      request_no, user_id, product_slug, service_title, contact_info, detail
     )
     values(
-      #{requestNo}, #{userId}, #{productSlug}, #{serviceTitle}, #{contactInfo},
-      #{budgetRange}, #{expectedTimeline}, #{detail}
+      #{requestNo}, #{userId}, #{productSlug}, #{serviceTitle}, #{contactInfo}, #{detail}
     )
     returning id, request_no, user_id, null::varchar as username, product_slug, service_title,
-      contact_info, budget_range, expected_timeline, detail, status, admin_reply, internal_note,
+      contact_info, detail, status, admin_reply, internal_note,
       created_at, updated_at
     """
   )
@@ -52,14 +48,12 @@ public interface OpsMapper {
     String productSlug,
     String serviceTitle,
     String contactInfo,
-    String budgetRange,
-    String expectedTimeline,
     String detail
   );
 
   @Select("""
     select r.id, r.request_no, r.user_id, u.username, r.product_slug, r.service_title,
-      r.contact_info, r.budget_range, r.expected_timeline, r.detail, r.status,
+      r.contact_info, r.detail, r.status,
       r.admin_reply, r.internal_note, r.created_at, r.updated_at
     from service_requests r
     left join users u on u.id = r.user_id
@@ -70,7 +64,7 @@ public interface OpsMapper {
 
   @Select("""
     select r.id, r.request_no, r.user_id, u.username, r.product_slug, r.service_title,
-      r.contact_info, r.budget_range, r.expected_timeline, r.detail, r.status,
+      r.contact_info, r.detail, r.status,
       r.admin_reply, r.internal_note, r.created_at, r.updated_at
     from service_requests r
     left join users u on u.id = r.user_id
@@ -81,7 +75,7 @@ public interface OpsMapper {
 
   @Select("""
     select r.id, r.request_no, r.user_id, u.username, r.product_slug, r.service_title,
-      r.contact_info, r.budget_range, r.expected_timeline, r.detail, r.status,
+      r.contact_info, r.detail, r.status,
       r.admin_reply, r.internal_note, r.created_at, r.updated_at
     from service_requests r
     left join users u on u.id = r.user_id
@@ -114,7 +108,7 @@ public interface OpsMapper {
   @Select("""
     <script>
     select r.id, r.request_no, r.user_id, u.username, r.product_slug, r.service_title,
-      r.contact_info, r.budget_range, r.expected_timeline, r.detail, r.status,
+      r.contact_info, r.detail, r.status,
       r.admin_reply, r.internal_note, r.created_at, r.updated_at
     from service_requests r
     left join users u on u.id = r.user_id

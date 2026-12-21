@@ -608,7 +608,11 @@ watch(
       </p>
     </section>
     <section class="chapter">
-      <ChapterHeading index="05" label="SERVICE REQUEST" title="提交需求与进度查询" />
+      <ChapterHeading index="05" label="SERVICE REQUEST" title="发起定制需求">
+        <RouterLink class="section-hint" :to="{ path: '/support', query: { tab: 'progress' } }">
+          已有单号？查询定制进度 <Icon name="arrow-right" />
+        </RouterLink>
+      </ChapterHeading>
       <ServiceRequestBox />
     </section>
     <section class="chapter">

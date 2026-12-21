@@ -45,8 +45,6 @@ public class ServiceRequestService {
     String requestNo = generateRequestNo();
     String serviceTitle = input.serviceTitle().trim();
     String contactInfo = input.contactInfo().trim();
-    String budgetRange = blankToNull(input.budgetRange());
-    String expectedTimeline = blankToNull(input.expectedTimeline());
     String productSlug = blankToNull(input.productSlug());
     String detail = input.detail().trim();
 
@@ -56,12 +54,10 @@ public class ServiceRequestService {
       productSlug,
       serviceTitle,
       contactInfo,
-      budgetRange,
-      expectedTimeline,
       detail
     );
 
-    notifier.notifyNewServiceRequest(row.requestNo(), serviceTitle, contactInfo, budgetRange);
+    notifier.notifyNewServiceRequest(row.requestNo(), serviceTitle, contactInfo, detail);
     return new CreateServiceRequestResponse(row.requestNo(), row.status(), row.createdAt());
   }
 
@@ -165,8 +161,6 @@ public class ServiceRequestService {
       r.productSlug(),
       r.serviceTitle(),
       maskContact(r.contactInfo()),
-      r.budgetRange(),
-      r.expectedTimeline(),
       r.detail(),
       r.status(),
       r.adminReply(),
@@ -184,8 +178,6 @@ public class ServiceRequestService {
       r.productSlug(),
       r.serviceTitle(),
       r.contactInfo(),
-      r.budgetRange(),
-      r.expectedTimeline(),
       r.detail(),
       r.status(),
       r.adminReply(),

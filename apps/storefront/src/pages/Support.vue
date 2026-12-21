@@ -14,13 +14,16 @@ import {
 } from "../support";
 import SupportMessageCards from "../components/SupportMessageCards.vue";
 
+import ServiceRequestProgress from "../components/ServiceRequestProgress.vue";
+
 const route = useRoute();
 const router = useRouter();
 const shop = useShop();
 const supportStore = useSupport();
 
-type Tab = "chat" | "tickets" | "kb";
-const tab = ref<Tab>("chat");
+type Tab = "chat" | "tickets" | "progress" | "kb";
+const requestNo = computed(() => typeof route.query.request === "string" ? route.query.request : "");
+const tab = ref<Tab>(requestNo.value || route.query.tab === "progress" ? "progress" : "chat");
 const chatInput = ref("");
 const chatListEl = ref<HTMLElement>();
 const kbQuery = ref("");
@@ -78,9 +81,11 @@ function resetTicketForm() {
 
 async function syncFromQuery() {
   const qTab = route.query.tab;
-  if (qTab === "tickets" || qTab === "kb" || qTab === "chat") {
-    tab.value = qTab;
+  if (requestNo.value || qTab === "progress") {
+    tab.value = "progress";
+    return;
   }
+  tab.value = qTab === "tickets" || qTab === "kb" ? qTab : "chat";
   if (route.query.new === "1" && loggedIn.value) {
     tab.value = "tickets";
     applyDraftIfPresent();
@@ -176,7 +181,7 @@ watch(
       <div>
         <h1>客服与售后中心</h1>
         <p>
-          游客免登录即可向智能客服咨询商品与比对规格；登录账号后可提交并追踪代充/定制需求与售后工单。
+          可直接咨询商品或凭单号查询定制进度。登录后可查看我的定制需求和售后工单。
         </p>
       </div>
       <div class="support-tabs" role="tablist" aria-label="客服中心模块">
@@ -196,6 +201,14 @@ watch(
         >
           我的工单
           <template v-if="loggedIn">({{ supportStore.tickets.length }})</template>
+        </button>
+        <button
+          type="button"
+          class="support-tab"
+          :class="{ 'is-active': tab === 'progress' }"
+          @click="switchTab('progress')"
+        >
+          定制进度
         </button>
         <button
           type="button"
@@ -392,7 +405,6 @@ watch(
                   <span>工单类型</span>
                   <select v-model="ticketForm.ticketType" required>
                     <option value="TOPUP_REQUEST">代充需求</option>
-                    <option value="CUSTOM_REQUEST">定制需求</option>
                     <option value="AFTER_SALES">售后问题</option>
                     <option value="CONSULTATION">购买咨询</option>
                   </select>
@@ -585,7 +597,9 @@ watch(
       </div>
     </template>
 
-    <!-- TAB 3: KB & FAQ -->
+    <ServiceRequestProgress v-else-if="tab === 'progress'" :request-no="requestNo" />
+
+    <!-- KB & FAQ -->
     <template v-else>
       <form
         class="support-composer"

@@ -125,7 +125,12 @@ class OpsApiTest {
       .andExpect(jsonPath("$.requestNo").value(requestNo))
       .andExpect(jsonPath("$.status").value("PENDING"))
       .andReturn();
-    assertThat(lookupRes.getResponse().getContentAsString()).doesNotContain("internalNote");
+    assertThat(lookupRes.getResponse().getContentAsString())
+      .doesNotContain("internalNote", "budgetRange", "expectedTimeline");
+    assertThat(db.queryForObject(
+      "select budget_range is null and expected_timeline is null from service_requests where request_no = ?",
+      Boolean.class, requestNo
+    )).isTrue();
 
     // /mine requires authentication
     http.perform(get(BASE + "/service-requests/mine")).andExpect(status().isUnauthorized());
@@ -136,6 +141,8 @@ class OpsApiTest {
       .perform(get(BASE + "/admin/service-requests").param("status", "PENDING").session(admin))
       .andExpect(status().isOk())
       .andExpect(jsonPath("$.total").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+      .andExpect(jsonPath("$.items[0].budgetRange").doesNotHaveJsonPath())
+      .andExpect(jsonPath("$.items[0].expectedTimeline").doesNotHaveJsonPath())
       .andReturn();
     long reqId = json
       .readTree(adminList.getResponse().getContentAsByteArray())
@@ -169,13 +176,17 @@ class OpsApiTest {
     // Authenticated user submission appears in /mine
     var user = login(false);
     http
-      .perform(write(post(BASE + "/service-requests"), user, payload))
+      .perform(write(post(BASE + "/service-requests"), user, """
+        {"serviceTitle":"定制 AI 客服助手","contactInfo":"@owner","detail":"需要接入现有知识库。"}
+        """))
       .andExpect(status().isCreated());
     http
       .perform(get(BASE + "/service-requests/mine").session(user))
       .andExpect(status().isOk())
       .andExpect(header().string("Cache-Control", containsString("no-store")))
-      .andExpect(jsonPath("$.length()").value(1));
+      .andExpect(jsonPath("$.length()").value(1))
+      .andExpect(jsonPath("$[0].budgetRange").doesNotHaveJsonPath())
+      .andExpect(jsonPath("$[0].expectedTimeline").doesNotHaveJsonPath());
   }
 
   @Test

@@ -25,8 +25,8 @@ public final class OpsModels {
     @Size(max = 120) String productSlug,
     @NotBlank @Size(max = 120) String serviceTitle,
     @NotBlank @Size(max = 160) String contactInfo,
-    @Size(max = 80) String budgetRange,
-    @Size(max = 80) String expectedTimeline,
+    @Schema(nullable = true, deprecated = true) @Size(max = 80) String budgetRange,
+    @Schema(nullable = true, deprecated = true) @Size(max = 80) String expectedTimeline,
     @NotBlank @Size(min = 6, max = 4000) String detail
   ) {}
 
@@ -53,8 +53,6 @@ public final class OpsModels {
     @Schema(nullable = true) String productSlug,
     String serviceTitle,
     String contactMasked,
-    @Schema(nullable = true) String budgetRange,
-    @Schema(nullable = true) String expectedTimeline,
     String detail,
     ServiceRequestStatus status,
     @Schema(nullable = true) String adminReply,
@@ -82,8 +80,6 @@ public final class OpsModels {
     @Schema(nullable = true) String productSlug,
     String serviceTitle,
     String contactInfo,
-    @Schema(nullable = true) String budgetRange,
-    @Schema(nullable = true) String expectedTimeline,
     String detail,
     ServiceRequestStatus status,
     @Schema(nullable = true) String adminReply,

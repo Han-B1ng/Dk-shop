@@ -8,7 +8,7 @@ const emit = defineEmits<{ error: [e: unknown] }>();
 type Status = Models["AdminServiceRequestView"]["status"];
 const statusLabels: Record<Status, string> = {
   PENDING: "待评估",
-  QUOTED: "已报价",
+  QUOTED: "已沟通方案 / 已报价",
   IN_PROGRESS: "开发中",
   DELIVERED: "已交付",
   CLOSED: "已关闭",
@@ -128,12 +128,8 @@ defineExpose({ reload });
       <el-table-column prop="requestNo" label="需求单号" width="175" />
       <el-table-column prop="serviceTitle" label="服务主题" min-width="180" />
       <el-table-column prop="contactInfo" label="联系方式" min-width="150" />
-      <el-table-column label="预算 / 周期" min-width="160">
-        <template #default="{ row }">
-          {{ row.budgetRange || "—" }} / {{ row.expectedTimeline || "—" }}
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="100">
+      <el-table-column prop="detail" label="需求摘要" min-width="160" show-overflow-tooltip />
+      <el-table-column label="状态" width="160">
         <template #default="{ row }">
           <el-tag :type="statusTypes[row.status as Status]">
             {{ statusLabels[row.status as Status] || row.status }}
@@ -174,10 +170,6 @@ defineExpose({ reload });
           <p><strong>联系方式：</strong>{{ active.contactInfo }}</p>
           <p v-if="active.username"><strong>登录账号：</strong>{{ active.username }}</p>
           <p v-if="active.productSlug"><strong>关联商品：</strong>{{ active.productSlug }}</p>
-          <p>
-            <strong>预算 / 周期：</strong>{{ active.budgetRange || "未填" }} /
-            {{ active.expectedTimeline || "未填" }}
-          </p>
           <p><strong>需求详情：</strong></p>
           <pre class="detail-pre">{{ active.detail }}</pre>
         </div>
@@ -195,13 +187,13 @@ defineExpose({ reload });
             </el-select>
           </label>
           <label>
-            客户可见报价 / 排期回复（将在前台进度查询页展示）
+            站长方案与进度回复（客户可见）
             <el-input
               v-model="editForm.adminReply"
               type="textarea"
               :rows="4"
               maxlength="4000"
-              placeholder="输入评估结论、工期排期与报价说明"
+              placeholder="输入评估结论、沟通方案或交付进展"
             />
           </label>
           <label>
