@@ -95,7 +95,7 @@ interface SupportMapper {
     from support_sessions
     where session_no = #{sessionNo}::uuid
     """)
-  SessionRow findSession(UUID sessionNo);
+  SessionRow findSession(@Param("sessionNo") UUID sessionNo);
 
   @Select("""
     select s.session_no, s.title, s.source_path, s.handoff_requested,
