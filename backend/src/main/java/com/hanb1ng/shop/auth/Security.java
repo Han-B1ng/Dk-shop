@@ -63,11 +63,20 @@ class Security {
             "/api/v1/auth/logout",
             "/api/v1/orders",
             "/api/v1/orders/**",
+            "/api/v1/service-requests/mine",
             "/api/v1/support/tickets",
             "/api/v1/support/tickets/**",
             "/api/v1/support/sessions/*/claim"
           ).authenticated()
-          .requestMatchers(HttpMethod.GET, "/api/v1/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**")
+          .requestMatchers(
+            HttpMethod.GET,
+            "/robots.txt",
+            "/sitemap.xml",
+            "/api/v1/**",
+            "/swagger-ui/**",
+            "/swagger-ui.html",
+            "/v3/api-docs/**"
+          )
           .permitAll()
           .requestMatchers(
             HttpMethod.POST,
@@ -75,6 +84,7 @@ class Security {
             "/api/v1/auth/login",
             "/api/v1/auth/code",
             "/api/v1/auth/reset",
+            "/api/v1/service-requests",
             "/api/v1/support/sessions",
             "/api/v1/support/sessions/*/messages",
             "/api/v1/payments/notify/alipay",

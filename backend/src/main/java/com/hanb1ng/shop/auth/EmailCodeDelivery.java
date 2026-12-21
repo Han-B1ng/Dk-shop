@@ -9,7 +9,7 @@ import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.stereotype.Component;
 
 @Component
-class EmailCodeDelivery {
+public class EmailCodeDelivery {
   private static final Logger log = LoggerFactory.getLogger(EmailCodeDelivery.class);
   private final JavaMailSenderImpl sender;
   private final String from;
@@ -40,8 +40,30 @@ class EmailCodeDelivery {
     options.setProperty("mail.smtp.writetimeout", "5000");
   }
 
+  public boolean isConfigured() {
+    return sender.getHost() != null && !sender.getHost().isBlank() && from != null && !from.isBlank();
+  }
+
+  public boolean sendPlainText(String to, String subject, String body) {
+    if (!isConfigured() || to == null || to.isBlank()) {
+      return false;
+    }
+    var message = new SimpleMailMessage();
+    message.setFrom(from);
+    message.setTo(to.strip());
+    message.setSubject(subject);
+    message.setText(body);
+    try {
+      sender.send(message);
+      return true;
+    } catch (RuntimeException failure) {
+      log.warn("运营邮件发送失败");
+      return false;
+    }
+  }
+
   void send(String email, EmailCodes.Purpose purpose, String code) {
-    if (sender.getHost().isBlank() || from.isBlank()) {
+    if (!isConfigured()) {
       log.warn("验证码邮件未发送，SMTP 主机或发件地址缺失");
       return;
     }

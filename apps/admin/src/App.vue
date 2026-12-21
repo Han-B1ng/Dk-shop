@@ -20,6 +20,8 @@ import {
   type ProductPricingInput,
 } from "@shop/api-client";
 import ProductForm from "./ProductForm.vue";
+import DashboardPanel from "./DashboardPanel.vue";
+import ServiceRequestsPanel from "./ServiceRequestsPanel.vue";
 import OrderManagement from "./OrderManagement.vue";
 import PricingPanel from "./PricingPanel.vue";
 import PricingRuleEditor from "./PricingRuleEditor.vue";
@@ -51,7 +53,7 @@ async function sendAdminCode() {
 const simulatedOrders = ref(false);
 const admin = ref(false),
   busy = ref(false),
-  tab = ref("products");
+  tab = ref("dashboard");
 const site = ref<Models["Site"]>(),
   groups = ref<Models["Category"][]>([]);
 const data = ref<Models["Page"]>(),
@@ -59,6 +61,8 @@ const data = ref<Models["Page"]>(),
   page = ref(1);
 const selected = ref<Product>(),
   editing = ref(false);
+const dashboardPanel = ref<{ reload: () => Promise<void> }>();
+const serviceRequestsPanel = ref<{ reload: (n?: number) => Promise<void> }>();
 const pricingPanel = ref<{ reload: () => Promise<void> }>();
 const supportPanel = ref<{ reload: () => Promise<void> }>();
 const paymentProcurementPanel = ref<{ reload: () => Promise<void> }>();
@@ -110,6 +114,9 @@ async function syncSupplier() {
   );
   await Promise.all([load(), loadSupplier(), categories().then((v) => (groups.value = v))]);
 }
+async function refreshCatalogAfterSync() {
+  await Promise.all([load(), categories().then((v) => (groups.value = v))]);
+}
 async function openPricing(item: Product) {
   const [s, p] = await Promise.all([pricing.settings(), pricing.product(item.id)]);
   drawerSettings.value = s;
@@ -129,6 +136,8 @@ async function resetDrawerPricing() {
   await load();
 }
 function onTabChange(name: string | number) {
+  if (name === "dashboard") dashboardPanel.value?.reload();
+  if (name === "service-requests") serviceRequestsPanel.value?.reload();
   if (name === "supplier") run(loadSupplier);
   if (name === "pricing") pricingPanel.value?.reload();
   if (name === "support") supportPanel.value?.reload();
@@ -138,7 +147,7 @@ async function init() {
   const user = await profile();
   emailAuth.value = user.emailAuthEnabled === true;
   if (!user.admin) return;
-  tab.value = "products";
+  tab.value = "dashboard";
   admin.value = true;
   await Promise.all([
     load(),
@@ -275,6 +284,17 @@ async function saveSite() {
       v-model="tab"
       @tab-change="onTabChange"
     >
+      <el-tab-pane label="工作台" name="dashboard">
+        <DashboardPanel
+          ref="dashboardPanel"
+          @error="handleError"
+          @navigate="(target) => { tab = target; onTabChange(target); }"
+          @synced="() => run(refreshCatalogAfterSync)"
+        />
+      </el-tab-pane>
+      <el-tab-pane label="定制需求" name="service-requests" lazy>
+        <ServiceRequestsPanel ref="serviceRequestsPanel" @error="handleError" />
+      </el-tab-pane>
       <el-tab-pane label="商品" name="products">
         <form class="row" @submit.prevent="run(() => load(1))">
           <el-input v-model="q" placeholder="按名称或简介搜索" clearable />

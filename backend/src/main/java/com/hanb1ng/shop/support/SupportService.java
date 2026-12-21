@@ -4,6 +4,7 @@ import static com.hanb1ng.shop.support.SupportMapper.*;
 import static com.hanb1ng.shop.support.SupportModels.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hanb1ng.shop.ops.OpsNotifier;
 import com.hanb1ng.shop.product.Models.ProductView;
 import com.hanb1ng.shop.product.PublicCatalogFacade;
 import java.nio.charset.StandardCharsets;
@@ -29,19 +30,22 @@ public class SupportService {
   private final DeepSeekAgentClient agent;
   private final PublicCatalogFacade catalog;
   private final ObjectMapper json;
+  private final OpsNotifier opsNotifier;
 
   SupportService(
     SupportMapper db,
     SupportProperties props,
     DeepSeekAgentClient agent,
     PublicCatalogFacade catalog,
-    ObjectMapper json
+    ObjectMapper json,
+    OpsNotifier opsNotifier
   ) {
     this.db = db;
     this.props = props;
     this.agent = agent;
     this.catalog = catalog;
     this.json = json;
+    this.opsNotifier = opsNotifier;
   }
 
   public SupportStatus status(String username) {
@@ -175,6 +179,9 @@ public class SupportService {
       nextTitle = text.length() <= 24 ? text : text.substring(0, 24) + "…";
     }
     db.touchSession(session.id(), nextTitle, effectivePath, reply.handoffRequested());
+    if (!session.handoffRequested() && reply.handoffRequested()) {
+      opsNotifier.notifyHumanHandoff(sessionNo, nextTitle, truncate(text, 120));
+    }
     SessionRow updated = db.findSession(sessionNo);
     return new SendMessageResult(buildSummary(updated), toMessage(userRow), toMessage(assistantRow));
   }
@@ -249,6 +256,7 @@ public class SupportService {
       "系统通知",
       "工单已创建，编号 " + ticketNo + "。如需加急处理，可通过人工私信附上此单号联系店主。"
     );
+    opsNotifier.notifyNewTicket(ticketNo, input.ticketType().name(), input.subject().trim(), username);
     return toTicketDetail(db.findTicket(ticketNo));
   }
 
@@ -357,6 +365,7 @@ public class SupportService {
       draft.details()
     );
     db.insertReply(id, ReplyAuthorRole.SYSTEM, "系统通知", "由智能客服协助创建，编号 " + ticketNo + "。");
+    opsNotifier.notifyNewTicket(ticketNo, draft.ticketType().name(), draft.subject(), username);
     return ticketNo;
   }
 

@@ -49,6 +49,7 @@ shop:
     query-retry-interval-seconds: ${SHOP_PROCUREMENT_QUERY_RETRY_SECONDS:15}
   supplier:
     sync-on-startup: ${SHOP_SUPPLIER_SYNC_ON_STARTUP:true}
+    scheduled-sync-enabled: ${SHOP_SUPPLIER_SCHEDULED_SYNC:false}
     hongyu:
       base-url: https://hongyuhub.com
       app-id: ${MALL_APP_ID:}
@@ -66,6 +67,10 @@ shop:
     from: ${SHOP_MAIL_FROM:}
     starttls: ${SHOP_MAIL_STARTTLS:true}
     ssl: ${SHOP_MAIL_SSL:false}
+  notify:
+    webhook-url: ${SHOP_NOTIFY_WEBHOOK_URL:}
+  site:
+    public-url: ${SHOP_PUBLIC_URL:https://shop.hanb1ng.com}
   support:
     deepseek:
       base-url: ${SHOP_DEEPSEEK_BASE_URL:https://api.deepseek.com}

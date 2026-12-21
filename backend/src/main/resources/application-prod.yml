@@ -11,3 +11,4 @@ shop:
   procurement.enabled: ${SHOP_PROCUREMENT_ENABLED:false}
   procurement.dry-run: ${SHOP_PROCUREMENT_DRY_RUN:true}
   supplier.sync-on-startup: ${SHOP_SUPPLIER_SYNC_ON_STARTUP:true}
+  supplier.scheduled-sync-enabled: ${SHOP_SUPPLIER_SCHEDULED_SYNC:true}

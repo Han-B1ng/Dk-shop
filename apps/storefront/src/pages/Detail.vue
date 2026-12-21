@@ -18,6 +18,7 @@ import { canPurchase, testNotice, yuan } from "../order-flow";
 import Icon from "../components/Icon.vue";
 import StatusBadge from "../components/StatusBadge.vue";
 import ProductStage from "../components/ProductStage.vue";
+import ServiceRequestBox from "../components/ServiceRequestBox.vue";
 const route = useRoute(),
   router = useRouter(),
   shop = useShop();
@@ -50,6 +51,7 @@ onMounted(async () => {
       }
     }
     p.value = data;
+    document.title = `${productTitle(data, shop.simulatedOrders)} · Han_B1ng Shop`;
     const draft =
       shop.simulatedOrders && shop.checkout?.slug === data.slug
         ? shop.checkout
@@ -512,8 +514,21 @@ function copyLink() {
           <li>私信核对当前库存、适用条件与最新报价后再决定是否安排。</li>
         </ol>
       </section>
+      <section
+        v-if="p.pricingType === 'CUSTOM'"
+        class="border-t border-line pt-6"
+      >
+        <h2 class="mb-4"><span class="micro">03 /</span> 在线提交定制需求单</h2>
+        <ServiceRequestBox
+          :product-slug="p.slug"
+          :default-title="productTitle(p, shop.simulatedOrders)"
+        />
+      </section>
       <section class="border-t border-line pt-6">
-        <h2><span class="micro">03 /</span> 合作与售后须知</h2>
+        <h2>
+          <span class="micro">{{ p.pricingType === "CUSTOM" ? "04 /" : "03 /" }}</span>
+          合作与售后须知
+        </h2>
         <p class="mt-3 text-muted">
           {{
             serviceGuide

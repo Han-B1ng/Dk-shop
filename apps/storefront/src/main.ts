@@ -96,4 +96,22 @@ router.beforeEach(async (to) => {
   if (needsAuth && !shop.user.username)
     return { name: "login", query: { redirect: to.fullPath } };
 });
+const routeTitles: Record<string, string> = {
+  home: "Han_B1ng Shop · 定制开发与 AI 工具商城",
+  products: "全部商品 · Han_B1ng Shop",
+  services: "自营技术服务 · Han_B1ng Shop",
+  support: "智能客服与工单中心 · Han_B1ng Shop",
+  favorites: "我的收藏 · Han_B1ng Shop",
+  login: "登录 · Han_B1ng Shop",
+  register: "注册 · Han_B1ng Shop",
+  "reset-password": "重置密码 · Han_B1ng Shop",
+  account: "账号中心 · Han_B1ng Shop",
+  policy: "服务协议与说明 · Han_B1ng Shop",
+};
+router.afterEach((to) => {
+  const key = String(to.name || "");
+  if (key !== "detail") {
+    document.title = routeTitles[key] || "Han_B1ng Shop";
+  }
+});
 app.use(router).mount("#app");

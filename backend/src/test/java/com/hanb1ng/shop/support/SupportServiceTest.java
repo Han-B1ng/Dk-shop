@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hanb1ng.shop.ops.OpsNotifier;
 import com.hanb1ng.shop.product.Models.*;
 import com.hanb1ng.shop.product.PublicCatalogFacade;
 import java.math.BigDecimal;
@@ -36,7 +37,7 @@ class SupportServiceTest {
     json = new ObjectMapper().findAndRegisterModules();
     tools = new SupportToolExecutor(catalog, db);
     agent = new DeepSeekAgentClient(props, tools, json);
-    service = new SupportService(db, props, agent, catalog, json);
+    service = new SupportService(db, props, agent, catalog, json, mock(OpsNotifier.class));
   }
 
   @Test

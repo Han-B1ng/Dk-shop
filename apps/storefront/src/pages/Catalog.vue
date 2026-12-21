@@ -16,6 +16,7 @@ import { serviceWorkflowSteps } from "../services-content";
 import Icon from "../components/Icon.vue";
 import ChapterHeading from "../components/ChapterHeading.vue";
 import ServiceContacts from "../components/ServiceContacts.vue";
+import ServiceRequestBox from "../components/ServiceRequestBox.vue";
 import FeaturedCarousel from "../components/FeaturedCarousel.vue";
 import Cards from "../components/Cards.vue";
 const shop = useShop(),
@@ -391,7 +392,11 @@ watch(
       </p>
     </section>
     <section class="chapter">
-      <ChapterHeading index="05" label="CONTACT" title="联系我" />
+      <ChapterHeading index="05" label="SERVICE REQUEST" title="提交需求与进度查询" />
+      <ServiceRequestBox />
+    </section>
+    <section class="chapter">
+      <ChapterHeading index="06" label="CONTACT" title="联系我" />
       <ServiceContacts />
     </section>
   </template>
