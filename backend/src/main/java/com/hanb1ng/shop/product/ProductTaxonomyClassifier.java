@@ -56,9 +56,14 @@ public final class ProductTaxonomyClassifier {
     boolean isMailbox =
       titleLower.contains("gmail") ||
       titleLower.contains("谷歌邮箱") ||
+      titleLower.contains("谷歌随机地区邮箱") ||
       titleLower.contains("个人邮箱") ||
+      titleLower.contains("专属邮箱") ||
       titleLower.contains("普邮");
-    boolean isVerifySms = titleLower.contains("接码");
+    boolean isVerifySms =
+      titleLower.contains("接码") &&
+      !titleLower.contains("普通谷歌邮箱") &&
+      !titleLower.contains("普邮");
 
     if (isVerifySms) {
       categorySlug = "accounts";
@@ -80,8 +85,11 @@ public final class ProductTaxonomyClassifier {
     ) {
       boolean isTopup =
         titleLower.contains("100美刀") ||
+        titleLower.contains("100 美刀") ||
         titleLower.contains("200美刀") ||
+        titleLower.contains("200 美刀") ||
         titleLower.contains("500美刀") ||
+        titleLower.contains("500 美刀") ||
         titleLower.contains("100刀") ||
         titleLower.contains("200刀") ||
         titleLower.contains("500刀") ||
@@ -132,7 +140,8 @@ public final class ProductTaxonomyClassifier {
         sortOrder = 15;
       }
     } else if (
-      titleLower.contains("grok") ||
+      (titleLower.contains("grok") && titleLower.contains("cursor")) ||
+      (titleLower.contains("grok") && titleLower.contains("三合一")) ||
       (titleLower.contains("cursor") &&
         (titleLower.contains("三合一") ||
           titleLower.contains("plus") ||
@@ -144,13 +153,13 @@ public final class ProductTaxonomyClassifier {
       groupKey = "grok-cursor-bundle";
       groupTitle = "Grok · X · Cursor 三合一订阅";
       variantLabel = cleanGrokBundleVariant(title, titleLower);
-      if (titleLower.contains("plus") || titleLower.contains("$8")) sortOrder = 10;
-      else if (titleLower.contains("premium") || titleLower.contains("$30")) sortOrder = 20;
-      else if (titleLower.contains("super") || titleLower.contains("$100")) sortOrder = 30;
-      else if (titleLower.contains("ultra") || titleLower.contains("$200")) sortOrder = 40;
+      if (titleLower.contains("plus") || titleLower.contains("$8") || titleLower.contains("8 美刀") || titleLower.contains("8美刀")) sortOrder = 10;
+      else if (titleLower.contains("premium") || titleLower.contains("$30") || titleLower.contains("30美刀") || titleLower.contains("30 美刀")) sortOrder = 20;
+      else if (titleLower.contains("super") || titleLower.contains("$100") || titleLower.contains("100美刀") || titleLower.contains("100 美刀")) sortOrder = 30;
+      else if (titleLower.contains("ultra") || titleLower.contains("$200") || titleLower.contains("200美刀") || titleLower.contains("200 美刀")) sortOrder = 40;
       else sortOrder = 50;
     } else if (
-      titleLower.contains("ultra") &&
+      (titleLower.contains("ultra") || titleLower.contains("ulrta")) &&
       (titleLower.contains("gemini") || titleLower.contains("反重力") || titleLower.contains("antigravity"))
     ) {
       categorySlug = "gemini";
@@ -179,6 +188,7 @@ public final class ProductTaxonomyClassifier {
     if (
       titleLower.contains("gmail") ||
       titleLower.contains("谷歌邮箱") ||
+      titleLower.contains("谷歌随机地区邮箱") ||
       titleLower.contains("个人邮箱") ||
       titleLower.contains("普邮") ||
       titleLower.contains("专属邮箱") ||
@@ -291,10 +301,10 @@ public final class ProductTaxonomyClassifier {
   }
 
   private static String cleanGrokBundleVariant(String title, String lower) {
-    if (lower.contains("ultra") || lower.contains("$200")) return "Ultra $200 · 月卡";
-    if (lower.contains("super") || lower.contains("$100")) return "Super $100 · 月卡";
-    if (lower.contains("premium") || lower.contains("$30")) return "Premium $30 · 月卡";
-    if (lower.contains("plus") || lower.contains("$8")) return "Plus $8 · 月卡";
+    if (lower.contains("ultra") || lower.contains("$200") || lower.contains("200美刀") || lower.contains("200 美刀")) return "Ultra $200 · 月卡";
+    if (lower.contains("super") || lower.contains("$100") || lower.contains("100美刀") || lower.contains("100 美刀")) return "Super $100 · 月卡";
+    if (lower.contains("premium") || lower.contains("$30") || lower.contains("30美刀") || lower.contains("30 美刀")) return "Premium $30 · 月卡";
+    if (lower.contains("plus") || lower.contains("$8") || lower.contains("8美刀") || lower.contains("8 美刀")) return "Plus $8 · 月卡";
     return cleanVariant(title, "Grok/Cursor");
   }
 
