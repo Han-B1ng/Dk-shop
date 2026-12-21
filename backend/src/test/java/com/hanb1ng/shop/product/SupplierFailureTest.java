@@ -54,6 +54,12 @@ class SupplierFailureTest {
       Delivery.DOWNLOAD,
       Status.PUBLISHED,
       false,
+      100,
+      FulfillmentTag.ACCOUNT,
+      null,
+      null,
+      null,
+      false,
       null,
       false
     );

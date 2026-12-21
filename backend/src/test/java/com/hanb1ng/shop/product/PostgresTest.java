@@ -81,7 +81,13 @@ class PostgresTest {
       List.of("https://example.org/example.png"),
       false,
       List.of(),
-      List.of()
+      List.of(),
+      100,
+      FulfillmentTag.ACCOUNT,
+      null,
+      null,
+      null,
+      false
     );
     var saved = catalog.save(null, input);
     assertThat(saved.skus()).isEqualTo(input.skus());
@@ -97,6 +103,8 @@ class PostgresTest {
       "tools",
       "mixedcase",
       Delivery.DOWNLOAD,
+      null,
+      false,
       false,
       false,
       Sort.price_asc,
