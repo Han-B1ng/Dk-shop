@@ -651,7 +651,7 @@ function copyLink() {
         v-if="p.pricingType === 'CUSTOM'"
         class="border-t border-line pt-6"
       >
-        <h2 class="mb-4"><span class="micro">03 /</span> 在线提交定制需求单</h2>
+        <h2 class="mb-4"><span class="micro">03 /</span> 发起定制需求</h2>
         <ServiceRequestBox
           :product-slug="p.slug"
           :default-title="productTitle(p, shop.simulatedOrders)"

@@ -38,6 +38,8 @@ function writeStorage(key: string, value: string) {
   }
 }
 
+export const serviceRequestReceiptKey = "shop:service-request-receipt";
+
 export const ticketTypeLabels: Record<SupportTicketType, string> = {
   AFTER_SALES: "售后问题",
   TOPUP_REQUEST: "代充需求",

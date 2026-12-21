@@ -1306,8 +1306,6 @@ export interface components {
             productSlug?: string | null;
             serviceTitle: string;
             contactInfo: string;
-            budgetRange?: string | null;
-            expectedTimeline?: string | null;
             detail: string;
             /** @enum {string} */
             status: "PENDING" | "QUOTED" | "IN_PROGRESS" | "DELIVERED" | "CLOSED";
@@ -1593,8 +1591,10 @@ export interface components {
             productSlug?: string;
             serviceTitle: string;
             contactInfo: string;
-            budgetRange?: string;
-            expectedTimeline?: string;
+            /** @deprecated */
+            budgetRange?: string | null;
+            /** @deprecated */
+            expectedTimeline?: string | null;
             detail: string;
         };
         CreateServiceRequestResponse: {
@@ -1806,8 +1806,6 @@ export interface components {
             productSlug?: string | null;
             serviceTitle: string;
             contactMasked: string;
-            budgetRange?: string | null;
-            expectedTimeline?: string | null;
             detail: string;
             /** @enum {string} */
             status: "PENDING" | "QUOTED" | "IN_PROGRESS" | "DELIVERED" | "CLOSED";

@@ -75,16 +75,20 @@ public class OpsNotifier {
     String requestNo,
     String serviceTitle,
     String contactInfo,
-    String budgetRange
+    String detail
   ) {
+    String summary = safe(detail);
+    if (summary.codePointCount(0, summary.length()) > 200) {
+      summary = summary.substring(0, summary.offsetByCodePoints(0, 200)) + "…";
+    }
     String subject = "[Han_B1ng Shop] 新定制需求 #" + requestNo;
     String body =
       "收到新的站内定制需求单：\n" +
       "- 单号：" + requestNo + "\n" +
       "- 服务主题：" + safe(serviceTitle) + "\n" +
       "- 联系方式：" + safe(contactInfo) + "\n" +
-      "- 预算范围：" + (budgetRange == null || budgetRange.isBlank() ? "未填写" : budgetRange) + "\n\n" +
-      "请前往管理后台「定制需求」Tab 查看详情并回复报价。";
+      "- 需求简述：" + summary + "\n\n" +
+      "请前往管理后台「定制需求」Tab 查看详情并回复。";
     dispatchAsync("SERVICE_REQUEST", subject, body);
   }
 
