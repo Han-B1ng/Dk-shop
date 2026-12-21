@@ -170,19 +170,27 @@ const BRAND_NORMALIZATIONS: [RegExp, string][] = [
   [/\bpro\b/gi, "Pro"],
   [/\bmax\b/gi, "Max"],
   [/\bteam\b/gi, "Team"],
+  [/\bpremium\b/gi, "Premium"],
+  [/\bulrta\b/gi, "Ultra"],
+  [/\bultra\b/gi, "Ultra"],
+  [/\bcodex\b/gi, "Codex"],
+  [/chatgpt\s*的\s*codex/gi, "ChatGPT Codex"],
 ];
 
 function cleanSupplierTitle(raw: string) {
   let text = raw
     .replace(/^[\p{Extended_Pictographic}\p{So}\uFE0F\u200D\s]+/gu, "")
+    .replace(/【已升级[^】]*】/g, " ")
+    .replace(/[以已]迭代\s*[|｜/·—-]*/g, " ")
+    .replace(/嫌贵的话买.*$/g, " ")
     .replace(
       /24\s*小时自动|现货秒发|官方直充|自助充值|自动发货|自动发卡|即时交付|官方代充|官方充值|官方|秒发|直充|代充|充值|包售后|全网最低/g,
       " ",
     )
     .replace(/【\s*】|\(\s*\)|（\s*）|\[\s*\]/g, " ")
-    .replace(/[\s/·|—-]+$/g, "")
-    .replace(/^[\s/·|—-]+/g, "")
-    .replace(/\s*([/|·—-])\s*\1+/g, " $1 ")
+    .replace(/[\s/·|｜—-]+$/g, "")
+    .replace(/^[\s/·|｜—-]+/g, "")
+    .replace(/\s*([/|｜·—-])\s*\1+/g, " $1 ")
     .replace(/\s{2,}/g, " ")
     .trim();
 

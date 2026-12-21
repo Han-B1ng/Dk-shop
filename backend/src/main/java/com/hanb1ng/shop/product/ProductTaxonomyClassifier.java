@@ -21,9 +21,20 @@ public final class ProductTaxonomyClassifier {
 
   private static final Pattern LEADING_EMOJI = Pattern.compile("^[\\p{So}\\p{Cs}\\s]+");
   private static final Pattern PREFIX_GMAIL = Pattern.compile(
-    "^(gmail\\s*邮箱|gmail|谷歌邮箱|google\\s*邮箱)\\s*[·|/\\-—:：]?\\s*",
+    "^(gmail\\s*邮箱|gmail|谷歌邮箱|google\\s*邮箱|谷歌随机地区邮箱)\\s*[·|/\\-—:：]?\\s*",
     Pattern.CASE_INSENSITIVE
   );
+  private static final Pattern NOISE_UPGRADED = Pattern.compile("【已升级[^】]*】");
+  private static final Pattern NOISE_ITERATED = Pattern.compile("[以已]迭代\\s*[|｜/·—-]*");
+  private static final Pattern NOISE_CHEAPER = Pattern.compile("嫌贵的话买.*$");
+  private static final Pattern EMPTY_BRACKETS = Pattern.compile("【\\s*】|\\(\\s*\\)|（\\s*）|\\[\\s*\\]");
+  private static final Pattern PAREN_BLOCK = Pattern.compile("[（(][^）)]*[）)]");
+  private static final Pattern TYPO_ULTRA = Pattern.compile("(?i)ulrta");
+  private static final Pattern TYPO_CHATGPT_CODEX = Pattern.compile("(?i)chatgpt\\s*的\\s*codex");
+  private static final Pattern TYPO_YOUTUBE_PREMIUM = Pattern.compile("(?i)youtube\\s*premium");
+  private static final Pattern TYPO_CLAUDE_PRO = Pattern.compile("(?i)claude\\s*pro");
+  private static final Pattern WORD_CODEX = Pattern.compile("(?i)\\bcodex\\b");
+  private static final int MAX_VARIANT_LABEL_LEN = 24;
 
   private ProductTaxonomyClassifier() {}
 
@@ -70,7 +81,7 @@ public final class ProductTaxonomyClassifier {
       fulfillmentTag = "CODE_VERIFY";
       groupKey = "verify-sms";
       groupTitle = "海外实卡接码与验证系列";
-      variantLabel = cleanVariant(title, "实卡接码");
+      variantLabel = cleanVerifySmsVariant(title, titleLower);
       sortOrder = titleLower.contains("codex") ? 20 : 10;
     } else if (isMailbox) {
       categorySlug = "accounts";
@@ -236,7 +247,15 @@ public final class ProductTaxonomyClassifier {
   }
 
   private static String detectFulfillmentTag(String titleLower, String combined) {
-    if (titleLower.contains("接码") || titleLower.contains("cdk") || titleLower.contains("卡密") || titleLower.contains("兑换码")) {
+    if (
+      titleLower.contains("接码") ||
+      titleLower.contains("cdk") ||
+      titleLower.contains("卡密") ||
+      titleLower.contains("兑换码") ||
+      titleLower.contains("扫码认证") ||
+      titleLower.contains("激活站") ||
+      (titleLower.contains("扫码") && (titleLower.contains("反重力") || titleLower.contains("全自动")))
+    ) {
       return "CODE_VERIFY";
     }
     if (titleLower.contains("成品账号") || titleLower.contains("成品号")) {
@@ -271,11 +290,90 @@ public final class ProductTaxonomyClassifier {
     return 60;
   }
 
+  public static String cleanDisplayTitle(String raw) {
+    if (raw == null || raw.isBlank()) return "";
+    String text = LEADING_EMOJI.matcher(raw.trim()).replaceFirst("").trim();
+    text = NOISE_UPGRADED.matcher(text).replaceAll(" ");
+    text = NOISE_ITERATED.matcher(text).replaceAll(" ");
+    text = NOISE_CHEAPER.matcher(text).replaceAll(" ");
+    text = EMPTY_BRACKETS.matcher(text).replaceAll(" ");
+    text = TYPO_ULTRA.matcher(text).replaceAll("Ultra");
+    text = TYPO_CHATGPT_CODEX.matcher(text).replaceAll("ChatGPT Codex");
+    text = TYPO_YOUTUBE_PREMIUM.matcher(text).replaceAll("YouTube Premium");
+    text = TYPO_CLAUDE_PRO.matcher(text).replaceAll("Claude Pro");
+    text = WORD_CODEX.matcher(text).replaceAll("Codex");
+    text = text
+      .replaceAll("^[\\s/·|｜—-]+", "")
+      .replaceAll("[\\s/·|｜—-]+$", "")
+      .replaceAll("\\s{2,}", " ")
+      .trim();
+    return text.isEmpty() ? raw.trim() : text;
+  }
+
+  public static String extractVariantLabel(String rawTitle, String fallback) {
+    String cleaned = cleanDisplayTitle(rawTitle);
+    if (cleaned.isEmpty()) return fallback;
+    cleaned = PAREN_BLOCK.matcher(cleaned).replaceAll(match -> {
+      String body = match.group();
+      if (
+        body.contains("无售后") ||
+        body.contains("不退") ||
+        body.contains("不保证") ||
+        body.contains("选对") ||
+        body.contains("慎拍") ||
+        body.contains("介意") ||
+        body.contains("注意") ||
+        body.length() > 14
+      ) {
+        return "";
+      }
+      return body;
+    });
+    String[] parts = cleaned.split("[|｜]");
+    StringBuilder out = new StringBuilder();
+    for (String part : parts) {
+      String seg = part.trim();
+      if (seg.isEmpty()) continue;
+      if (
+        seg.contains("不保证") ||
+        seg.contains("不退款") ||
+        seg.contains("无售后") ||
+        seg.contains("一码基本") ||
+        seg.contains("慎拍")
+      ) {
+        continue;
+      }
+      if (!out.isEmpty()) {
+        if (out.length() + 3 + seg.length() > MAX_VARIANT_LABEL_LEN) break;
+        out.append(" · ");
+      }
+      out.append(seg);
+      if (out.length() >= MAX_VARIANT_LABEL_LEN) break;
+    }
+    String candidate = out.toString().replaceAll("\\s{2,}", " ").trim();
+    if (candidate.isEmpty()) candidate = cleaned;
+    return truncateClean(candidate, MAX_VARIANT_LABEL_LEN);
+  }
+
+  private static String cleanVerifySmsVariant(String title, String lower) {
+    if (lower.contains("codex")) {
+      if (lower.contains("20-80") || lower.contains("20~80")) {
+        return "Codex 实卡接码 · 20-80天";
+      }
+      return "Codex 实卡接码";
+    }
+    if (lower.contains("谷歌") || lower.contains("google")) {
+      if (lower.contains("长效")) return "谷歌长效接码";
+      return "谷歌实卡接码";
+    }
+    return extractVariantLabel(title, "实卡接码");
+  }
+
   private static String cleanGmailVariant(String title) {
-    String stripped = LEADING_EMOJI.matcher(title).replaceFirst("").trim();
-    stripped = PREFIX_GMAIL.matcher(stripped).replaceFirst("").trim();
-    if (stripped.isEmpty()) stripped = title.trim();
-    return truncate(stripped, 120);
+    String cleaned = cleanDisplayTitle(title);
+    String stripped = PREFIX_GMAIL.matcher(cleaned).replaceFirst("").trim();
+    if (stripped.isEmpty()) stripped = cleaned;
+    return extractVariantLabel(stripped, "精选谷歌邮箱");
   }
 
   private static String cleanChatGptPlusVariant(String title, String lower) {
@@ -322,11 +420,11 @@ public final class ProductTaxonomyClassifier {
   }
 
   private static String cleanVariant(String title, String fallback) {
-    String stripped = LEADING_EMOJI.matcher(title).replaceFirst("").trim();
-    return stripped.isEmpty() ? fallback : truncate(stripped, 120);
+    return extractVariantLabel(title, fallback);
   }
 
-  private static String truncate(String s, int max) {
-    return s.length() <= max ? s : s.substring(0, max);
+  private static String truncateClean(String s, int max) {
+    if (s.length() <= max) return s;
+    return s.substring(0, max).replaceAll("[\\s·|/｜—-]+$", "");
   }
 }

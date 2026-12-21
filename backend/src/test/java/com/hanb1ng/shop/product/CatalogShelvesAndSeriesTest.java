@@ -69,6 +69,46 @@ class CatalogShelvesAndSeriesTest {
     var self = ProductTaxonomyClassifier.classify(null, "SELF", "CUSTOM", "网站定制", "", "");
     assertThat(self.categorySlug()).isEqualTo("services");
     assertThat(self.fulfillmentTag()).isEqualTo("CUSTOM");
+
+    var codexSms = ProductTaxonomyClassifier.classify(
+      "901",
+      "SUPPLIER",
+      "COST_PLUS",
+      "CodeX 实卡接码｜20-80 天有效｜一码基本能绑 3 个｜不保证 100% 成功｜不退款",
+      "",
+      ""
+    );
+    assertThat(codexSms.groupKey()).isEqualTo("verify-sms");
+    assertThat(codexSms.fulfillmentTag()).isEqualTo("CODE_VERIFY");
+    assertThat(codexSms.variantLabel()).isEqualTo("Codex 实卡接码 · 20-80天");
+
+    var googleSms = ProductTaxonomyClassifier.classify(
+      "902",
+      "SUPPLIER",
+      "COST_PLUS",
+      "谷歌长效接码（选对100% 来码，无售后）",
+      "",
+      ""
+    );
+    assertThat(googleSms.groupKey()).isEqualTo("verify-sms");
+    assertThat(googleSms.variantLabel()).isEqualTo("谷歌长效接码");
+
+    var scanVerify = ProductTaxonomyClassifier.classify(
+      "629",
+      "SUPPLIER",
+      "COST_PLUS",
+      "【已升级全自动激活站】全自动谷歌登录扫码反重力/扫码认证（1 扫，2 扫，3 扫都行）",
+      "",
+      ""
+    );
+    assertThat(scanVerify.fulfillmentTag()).isEqualTo("CODE_VERIFY");
+    assertThat(scanVerify.categorySlug()).isEqualTo("gemini");
+
+    assertThat(
+      ProductTaxonomyClassifier.cleanDisplayTitle("以迭代 | ChatGPT的Codex ulrta 嫌贵的话买👇xxx")
+    ).isEqualTo("ChatGPT Codex Ultra");
+    assertThat(ProductTaxonomyClassifier.cleanDisplayTitle("YouTube premium / Claude pro"))
+      .isEqualTo("YouTube Premium / Claude Pro");
   }
 
   @Test
@@ -164,6 +204,7 @@ class CatalogShelvesAndSeriesTest {
     );
 
     // Shelves grouped mode collapses the 2 openai products into 1 series card
+    // seriesVariants are sorted by minPrice ASC (99.00 before 125.00)
     var shelvesRes = http
       .perform(get("/api/v1/products/shelves?grouped=true"))
       .andExpect(status().isOk())
@@ -174,6 +215,8 @@ class CatalogShelvesAndSeriesTest {
       .andExpect(jsonPath("$.shelves[0].items[0].seriesCount").value(2))
       .andExpect(jsonPath("$.shelves[0].items[0].seriesMinPrice").value(99.0))
       .andExpect(jsonPath("$.shelves[0].items[0].seriesMaxPrice").value(125.0))
+      .andExpect(jsonPath("$.shelves[0].items[0].seriesVariants[0].slug").value("test-plus-finished"))
+      .andExpect(jsonPath("$.shelves[0].items[0].seriesVariants[1].slug").value("test-plus-recharge"))
       .andReturn();
     assertThat(shelvesRes.getResponse().getContentAsString()).contains("ChatGPT Plus / Go 会员系列");
 
@@ -191,12 +234,12 @@ class CatalogShelvesAndSeriesTest {
       .andExpect(jsonPath("$.shelves[0].totalProducts").value(1))
       .andExpect(jsonPath("$.shelves[0].items[0].slug").value("test-plus-recharge"));
 
-    // Detail endpoint includes siblings for switching
+    // Detail endpoint includes siblings sorted by minPrice ASC (99.00 before 125.00)
     http
       .perform(get("/api/v1/products/test-plus-recharge"))
       .andExpect(status().isOk())
       .andExpect(jsonPath("$.siblings.length()").value(2))
-      .andExpect(jsonPath("$.siblings[0].slug").value("test-plus-recharge"))
-      .andExpect(jsonPath("$.siblings[1].slug").value("test-plus-finished"));
+      .andExpect(jsonPath("$.siblings[0].slug").value("test-plus-finished"))
+      .andExpect(jsonPath("$.siblings[1].slug").value("test-plus-recharge"));
   }
 }

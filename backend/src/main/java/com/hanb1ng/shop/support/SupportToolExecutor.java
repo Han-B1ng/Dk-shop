@@ -4,6 +4,7 @@ import static com.hanb1ng.shop.support.SupportModels.*;
 
 import com.hanb1ng.shop.product.Models.ProductView;
 import com.hanb1ng.shop.product.Models.Site;
+import com.hanb1ng.shop.product.ProductTaxonomyClassifier;
 import com.hanb1ng.shop.product.PublicCatalogFacade;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -58,10 +59,11 @@ class SupportToolExecutor {
     }
     List<SkuCompareRow> rows = new ArrayList<>();
     for (ProductView p : targets) {
+      String cleanTitle = ProductTaxonomyClassifier.cleanDisplayTitle(p.title());
       if (p.skus() == null || p.skus().isEmpty()) {
         rows.add(new SkuCompareRow(
           p.slug(),
-          p.title(),
+          cleanTitle,
           p.pricingType().name().equals("CUSTOM") ? "按需求报价" : "标准咨询",
           BigDecimal.ZERO,
           0,
@@ -72,7 +74,7 @@ class SupportToolExecutor {
         for (var sku : p.skus()) {
           rows.add(new SkuCompareRow(
             p.slug(),
-            p.title(),
+            cleanTitle,
             sku.name(),
             sku.price(),
             sku.stock(),
@@ -108,7 +110,7 @@ class SupportToolExecutor {
       ProductView p = catalog.findPublishedBySlug(productSlug);
       if (p != null) {
         resolvedSlug = p.slug();
-        resolvedTitle = p.title();
+        resolvedTitle = ProductTaxonomyClassifier.cleanDisplayTitle(p.title());
       }
     }
     String safeSubject = (subject == null || subject.isBlank())
@@ -164,11 +166,28 @@ class SupportToolExecutor {
     List<SkuCard> skus = p.skus() == null
       ? List.of()
       : p.skus().stream().map(s -> new SkuCard(s.name(), s.price(), s.stock())).toList();
-    BigDecimal minPrice = skus.stream().map(SkuCard::price).min(BigDecimal::compareTo).orElse(null);
+    BigDecimal skuMinPrice = skus.stream().map(SkuCard::price).min(BigDecimal::compareTo).orElse(null);
+    boolean isSeries = p.seriesCount() > 1;
+    BigDecimal minPrice = (isSeries && p.seriesMinPrice() != null) ? p.seriesMinPrice() : skuMinPrice;
+    String displayTitle = (isSeries && p.groupTitle() != null && !p.groupTitle().isBlank())
+      ? p.groupTitle()
+      : ProductTaxonomyClassifier.cleanDisplayTitle(p.title());
+    String summary = p.summary() == null ? "" : p.summary();
+    if (isSeries) {
+      String range;
+      if (p.seriesMinPrice() != null && p.seriesMaxPrice() != null && p.seriesMaxPrice().compareTo(p.seriesMinPrice()) > 0) {
+        range = String.format("共 %d 款规格可选，¥%s ~ ¥%s", p.seriesCount(), p.seriesMinPrice().toPlainString(), p.seriesMaxPrice().toPlainString());
+      } else if (minPrice != null) {
+        range = String.format("共 %d 款规格可选，¥%s 起", p.seriesCount(), minPrice.toPlainString());
+      } else {
+        range = String.format("共 %d 款规格可选", p.seriesCount());
+      }
+      summary = summary.isBlank() ? range : range + " · " + summary;
+    }
     return new ProductCard(
       p.slug(),
-      p.title(),
-      p.summary(),
+      displayTitle,
+      summary,
       p.pricingType().name(),
       p.deliveryType().name(),
       p.deliveryNote(),

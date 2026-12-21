@@ -233,10 +233,16 @@ class Catalog {
         if (members.size() == 1) {
           result.add(rep);
         } else {
+          List<ProductView> priceSorted = new ArrayList<>(members);
+          priceSorted.sort(
+            Comparator.comparing((ProductView m) -> minPriceOf(m.skus()), Comparator.nullsLast(BigDecimal::compareTo))
+              .thenComparingInt(ProductView::sortOrder)
+              .thenComparingLong(ProductView::id)
+          );
           BigDecimal min = null;
           BigDecimal max = null;
-          List<SeriesVariantPreview> previews = new ArrayList<>(members.size());
-          for (ProductView m : members) {
+          List<SeriesVariantPreview> previews = new ArrayList<>(priceSorted.size());
+          for (ProductView m : priceSorted) {
             BigDecimal p = minPriceOf(m.skus());
             if (p != null) {
               if (min == null || p.compareTo(min) < 0) min = p;
@@ -317,7 +323,12 @@ class Catalog {
     if (siblingRows.size() <= 1) {
       return base;
     }
-    List<ProductView> siblingViews = views(siblingRows, false);
+    List<ProductView> siblingViews = new ArrayList<>(views(siblingRows, false));
+    siblingViews.sort(
+      Comparator.comparing((ProductView s) -> minPriceOf(s.skus()), Comparator.nullsLast(BigDecimal::compareTo))
+        .thenComparingInt(ProductView::sortOrder)
+        .thenComparingLong(ProductView::id)
+    );
     List<SiblingProduct> siblings = siblingViews
       .stream()
       .map(s ->

@@ -21,6 +21,7 @@ const router = createRouter({
   history: createWebHistory(),
   scrollBehavior(to, from, saved) {
     if (saved) return saved;
+    if (to.name === "detail" && from.name === "detail") return false;
     if (to.path === from.path && to.query.page === from.query.page)
       return false;
     return { top: 0 };

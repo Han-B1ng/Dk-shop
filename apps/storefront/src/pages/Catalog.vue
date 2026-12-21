@@ -47,6 +47,7 @@ const catalogView = computed(() => {
   }
 
   const shelvesList = (rawShelves.value?.shelves || [])
+    .filter((shelf) => !home || shelf.category.slug !== "services")
     .map((shelf) => {
       const items = shelf.items.filter(visible).map(shared);
       return { ...shelf, items };
@@ -557,10 +558,10 @@ watch(
     </template>
   </section>
 
-  <section v-if="home && !busy && servicePicks.length && !showShelves" class="chapter">
+  <section v-if="home && !busy && servicePicks.length" class="chapter">
     <ChapterHeading index="03" label="CUSTOM SERVICES" title="自营技术服务">
       <RouterLink class="section-hint" to="/services"
-        >查看合作流程 <Icon name="arrow-right"
+        >查看合作流程 &amp; 提交需求单 <Icon name="arrow-right"
       /></RouterLink>
     </ChapterHeading>
     <Cards :items="servicePicks" />

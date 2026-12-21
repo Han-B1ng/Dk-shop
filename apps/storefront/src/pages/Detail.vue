@@ -27,8 +27,9 @@ const p = ref<Product>(),
   error = ref(""),
   index = ref(0),
   photo = ref(""),
+  switching = ref(false),
   failed = ref(new Set<string>());
-const params = { path: { slug: String(route.params.slug) } };
+let requestSeq = 0;
 const sku = computed(() => p.value?.skus[index.value]);
 const note = ref("");
 const draftFields = ref<Record<string, string>>({});
@@ -51,20 +52,37 @@ const filteredSiblings = computed(() => {
   );
 });
 async function loadDetail(slug: string) {
+  const req = ++requestSeq;
+  const prev = p.value;
   error.value = "";
-  photo.value = "";
-  siblingFilter.value = "";
+  if (prev) {
+    switching.value = true;
+  }
   try {
-    const data = await read(
+    const data = (await read(
       api.GET("/api/v1/products/{slug}", { params: { path: { slug } } }),
-    );
+    )) as Product;
+    if (req !== requestSeq) return;
     if (!visibleProduct(data, shop.simulatedOrders)) {
       await shop.init();
+      if (req !== requestSeq) return;
       if (!visibleProduct(data, shop.simulatedOrders)) {
         error.value = "商品不存在或已下架";
         return;
       }
     }
+    const sameGroup = Boolean(
+      prev?.groupKey && data.groupKey && prev.groupKey === data.groupKey,
+    );
+    if (!sameGroup) {
+      siblingFilter.value = "";
+      if (prev) {
+        window.scrollTo({ top: 0 });
+      }
+    }
+    photo.value = "";
+    invalid.value = "";
+    failed.value = new Set<string>();
     p.value = data;
     document.title = `${productTitle(data, shop.simulatedOrders)} · Han_B1ng Shop`;
     const draft =
@@ -72,23 +90,22 @@ async function loadDetail(slug: string) {
         ? shop.checkout
         : undefined;
     const previous = data.skus.findIndex((s) => s.name === draft?.skuName);
+    const firstInStock = data.skus.findIndex((s) => s.stock > 0);
     index.value =
-      previous >= 0
-        ? previous
-        : shop.simulatedOrders
-          ? Math.max(
-              0,
-              data.skus.findIndex((s) => s.stock > 0),
-            )
-          : 0;
+      previous >= 0 ? previous : firstInStock >= 0 ? firstInStock : 0;
     draftFields.value = Object.fromEntries(
       (data.formFields || []).map(({ key }) => [key, draft?.fields[key] ?? ""]),
     );
   } catch (e) {
+    if (req !== requestSeq) return;
     error.value =
       e instanceof ApiError && e.status === 404
         ? "商品不存在或已下架"
         : message(e);
+  } finally {
+    if (req === requestSeq) {
+      switching.value = false;
+    }
   }
 }
 watch(
@@ -192,17 +209,34 @@ function inquire(action: "telegram" | "copy") {
     "你好，我想咨询以下商品",
     "商品：" + productTitle(p.value, shop.simulatedOrders),
   ];
+  if (p.value.groupTitle && p.value.siblings && p.value.siblings.length > 1) {
+    lines.push("系列：" + p.value.groupTitle);
+  }
+  if (p.value.variantLabel) {
+    lines.push("款式：" + p.value.variantLabel);
+  }
   if (sku.value) lines.push("规格：" + sku.value.name);
+  if (amount.value) lines.push("展示参考价：" + amount.value);
   if (shop.simulatedOrders) {
     const values = validatedFields(p.value);
     if (!values) return;
     for (const field of p.value.formFields || []) {
       if (values[field.key]) lines.push(field.label + "：" + values[field.key]);
     }
-  } else if (note.value.trim()) {
-    lines.push("需求：" + note.value.trim());
-  } else if (serviceGuide.value) {
-    lines.push(...serviceGuide.value.inquiryPrompt);
+  } else {
+    let hasFilledField = false;
+    for (const field of p.value.formFields || []) {
+      const value = (draftFields.value[field.key] || "").trim();
+      if (value) {
+        lines.push(field.label + "：" + value);
+        hasFilledField = true;
+      }
+    }
+    if (note.value.trim()) {
+      lines.push("需求备注：" + note.value.trim());
+    } else if (!hasFilledField && serviceGuide.value) {
+      lines.push(...serviceGuide.value.inquiryPrompt);
+    }
   }
   const draft = lines.join("\n");
   if (action === "copy") return shop.copy(draft, "需求单");
@@ -241,7 +275,12 @@ function copyLink() {
     <Icon name="info" />{{ error
     }}<RouterLink class="btn-secondary" to="/products">返回全部商品</RouterLink>
   </div>
-  <div v-else-if="p" class="grid items-start gap-6 md:grid-cols-12">
+  <div
+    v-else-if="p"
+    class="grid items-start gap-6 transition-opacity duration-150 md:grid-cols-12"
+    :class="{ 'opacity-70': switching }"
+    :aria-busy="switching"
+  >
     <div class="min-w-0 space-y-4 md:col-span-7">
       <ProductStage
         :product="p"
@@ -287,6 +326,7 @@ function copyLink() {
           :product="p"
           :simulated="purchasable"
         />
+        <span v-if="switching" class="micro animate-pulse">切换中…</span>
         <button
           class="btn-ghost round ml-auto"
           aria-label="复制商品链接"
@@ -395,11 +435,17 @@ function copyLink() {
         <Icon name="info" />{{ warning }}
       </p>
       <fieldset
-        v-if="shop.simulatedOrders && p.formFields?.length"
+        v-if="p.formFields?.length"
         ref="fields"
         class="min-w-0 space-y-4 border-t border-line pt-4"
       >
-        <legend class="pr-3 font-semibold">填写测试交付信息</legend>
+        <legend class="pr-3 font-semibold">
+          {{
+            shop.simulatedOrders
+              ? "填写测试交付信息"
+              : "咨询预设信息（选填，自动带入聊天草稿）"
+          }}
+        </legend>
         <label
           v-for="field in p.formFields"
           :key="field.key"
@@ -408,13 +454,17 @@ function copyLink() {
         >
           <span
             >{{ field.label }}
-            <span v-if="field.required" class="text-danger">*</span></span
+            <span
+              v-if="shop.simulatedOrders && field.required"
+              class="text-danger"
+              >*</span
+            ></span
           >
           <select
             v-if="field.type === 'select'"
             v-model="draftFields[field.key]"
             class="field w-full"
-            :required="field.required"
+            :required="shop.simulatedOrders && field.required"
             :aria-invalid="invalid === field.key"
           >
             <option value="">{{ field.placeholder || "请选择" }}</option>
@@ -431,8 +481,8 @@ function copyLink() {
             v-model="draftFields[field.key]"
             class="field w-full py-3"
             rows="3"
-            :maxlength="purchasable ? 2000 : undefined"
-            :required="field.required"
+            :maxlength="purchasable ? 2000 : 1000"
+            :required="shop.simulatedOrders && field.required"
             :aria-invalid="invalid === field.key"
             :placeholder="field.placeholder || undefined"
           ></textarea>
@@ -441,18 +491,31 @@ function copyLink() {
             v-model="draftFields[field.key]"
             class="field w-full"
             :type="field.type === 'email' ? 'email' : 'text'"
-            :maxlength="purchasable ? 2000 : undefined"
-            :required="field.required"
+            :maxlength="purchasable ? 2000 : 500"
+            :required="shop.simulatedOrders && field.required"
             :aria-invalid="invalid === field.key"
             :placeholder="field.placeholder || undefined"
           />
         </label>
-        <p class="text-xs leading-5 text-muted">
+        <p
+          v-if="shop.simulatedOrders"
+          class="text-xs leading-5 text-muted"
+        >
           {{
             purchasable
               ? "请填写测试交付信息。"
               : "点击 Telegram 咨询会将以上信息带入聊天草稿。"
           }}请勿填写密码或验证码。
+        </p>
+        <p
+          v-else
+          role="note"
+          class="flex items-start gap-2 rounded-lg border border-line bg-line px-3 py-2 text-xs leading-5"
+        >
+          <Icon name="info" class="mt-0.5 shrink-0" />
+          <span>
+            已填项会自动拼入私信草稿与需求单，<strong>请勿填写密码或一次性验证码</strong>。
+          </span>
         </p>
       </fieldset>
       <label v-if="!shop.simulatedOrders" class="grid gap-2">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useShop } from "./shop";
 import { useMotionBudget } from "./composables/useMotionBudget";
@@ -13,6 +13,9 @@ const router = useRouter();
 const shop = useShop();
 const shell = ref<HTMLElement>();
 const idle = useMotionBudget(shell);
+const viewKey = computed(() =>
+  route.name === "detail" ? "detail" : route.path,
+);
 </script>
 
 <template>
@@ -41,7 +44,7 @@ const idle = useMotionBudget(shell);
       >
         {{ shop.announcement }}
       </p>
-      <RouterView :key="route.path" />
+      <RouterView :key="viewKey" />
     </main>
     <SiteFooter />
     <SupportDrawer />
