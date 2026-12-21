@@ -38,18 +38,34 @@ public class Models {
     UNPUBLISHED,
   }
 
+  public enum FulfillmentTag {
+    RECHARGE,
+    ACCOUNT,
+    CODE_VERIFY,
+    CUSTOM,
+  }
+
   public enum Sort {
+    priority,
     latest,
     price_asc,
     price_desc,
   }
 
-  @Schema(requiredProperties = { "id", "name", "slug" })
-  public record Category(long id, String name, String slug) {}
+  @Schema(requiredProperties = { "id", "name", "slug", "sortOrder" })
+  public record Category(
+    long id,
+    String name,
+    String slug,
+    int sortOrder,
+    @Schema(nullable = true) String subtitle
+  ) {}
 
   public record CategoryInput(
     @NotBlank @Size(max = 80) String name,
-    @NotBlank @Pattern(regexp = SLUG) @Size(max = 120) String slug
+    @NotBlank @Pattern(regexp = SLUG) @Size(max = 120) String slug,
+    @Min(0) @Max(99999) Integer sortOrder,
+    @Size(max = 160) String subtitle
   ) {}
 
   public record Site(
@@ -87,6 +103,27 @@ public class Models {
     }
   }
 
+  @Schema(requiredProperties = { "slug", "title", "fulfillmentTag", "purchasable" })
+  public record SeriesVariantPreview(
+    String slug,
+    String title,
+    @Schema(nullable = true) String variantLabel,
+    FulfillmentTag fulfillmentTag,
+    @Schema(nullable = true) BigDecimal minPrice,
+    boolean purchasable
+  ) {}
+
+  @Schema(requiredProperties = { "id", "slug", "title", "fulfillmentTag", "purchasable" })
+  public record SiblingProduct(
+    long id,
+    String slug,
+    String title,
+    @Schema(nullable = true) String variantLabel,
+    FulfillmentTag fulfillmentTag,
+    @Schema(nullable = true) BigDecimal minPrice,
+    boolean purchasable
+  ) {}
+
   @Schema(
     requiredProperties = {
       "categoryId",
@@ -119,7 +156,13 @@ public class Models {
     @NotNull @Size(max = 20) List<@NotBlank @Size(max = 512) @Pattern(regexp = IMAGE) String> images,
     Boolean featured,
     @Size(max = 20) List<@NotNull @Valid Attribute> attributes,
-    @Size(max = 20) List<@NotNull @Valid FormField> formFields
+    @Size(max = 20) List<@NotNull @Valid FormField> formFields,
+    @Min(0) @Max(99999) Integer sortOrder,
+    FulfillmentTag fulfillmentTag,
+    @Size(max = 80) String groupKey,
+    @Size(max = 120) String groupTitle,
+    @Size(max = 120) String variantLabel,
+    Boolean taxonomyLocked
   ) {}
 
   record Row(
@@ -138,6 +181,12 @@ public class Models {
     Delivery deliveryType,
     Status status,
     boolean featured,
+    int sortOrder,
+    FulfillmentTag fulfillmentTag,
+    String groupKey,
+    String groupTitle,
+    String variantLabel,
+    boolean taxonomyLocked,
     Instant priceSyncedAt,
     boolean favorite
   ) {}
@@ -163,6 +212,12 @@ public class Models {
       "priceSyncedAt",
       "purchasable",
       "unavailableReason",
+      "sortOrder",
+      "fulfillmentTag",
+      "taxonomyLocked",
+      "seriesCount",
+      "seriesVariants",
+      "siblings",
     }
   )
   public record ProductView(
@@ -187,9 +242,26 @@ public class Models {
     List<FormField> formFields,
     @Schema(nullable = true) Instant priceSyncedAt,
     @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean purchasable,
-    @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED) String unavailableReason
+    @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED) String unavailableReason,
+    int sortOrder,
+    FulfillmentTag fulfillmentTag,
+    @Schema(nullable = true) String groupKey,
+    @Schema(nullable = true) String groupTitle,
+    @Schema(nullable = true) String variantLabel,
+    boolean taxonomyLocked,
+    int seriesCount,
+    @Schema(nullable = true) BigDecimal seriesMinPrice,
+    @Schema(nullable = true) BigDecimal seriesMaxPrice,
+    List<SeriesVariantPreview> seriesVariants,
+    List<SiblingProduct> siblings
   ) {}
 
   @Schema(requiredProperties = { "items", "total", "page", "size" })
   public record Page(List<ProductView> items, long total, int page, int size) {}
+
+  @Schema(requiredProperties = { "category", "totalProducts", "cardCount", "items" })
+  public record Shelf(Category category, long totalProducts, long cardCount, List<ProductView> items) {}
+
+  @Schema(requiredProperties = { "totalProducts", "totalCards", "shelves" })
+  public record ShelvesResponse(long totalProducts, long totalCards, List<Shelf> shelves) {}
 }

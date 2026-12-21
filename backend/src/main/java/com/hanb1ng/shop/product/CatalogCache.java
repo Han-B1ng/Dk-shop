@@ -24,17 +24,22 @@ public class CatalogCache {
     String category,
     String q,
     Delivery delivery,
+    FulfillmentTag fulfillment,
     boolean services,
     boolean featured,
+    boolean grouped,
     Sort sort,
     int page,
     int size
   ) {}
 
+  public record ShelvesKey(FulfillmentTag fulfillment, boolean grouped) {}
+
   private final long ttlNanos;
   private volatile Entry<Site> site;
   private volatile Entry<List<Category>> categories;
   private final ConcurrentHashMap<ListKey, Entry<Page>> pages = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<ShelvesKey, Entry<ShelvesResponse>> shelves = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, Entry<ProductView>> details = new ConcurrentHashMap<>();
 
   public CatalogCache(@Value("${shop.cache.public-ttl-seconds:60}") long ttlSeconds) {
@@ -72,6 +77,17 @@ public class CatalogCache {
     return loaded;
   }
 
+  public ShelvesResponse shelves(ShelvesKey key, Supplier<ShelvesResponse> loader) {
+    if (ttlNanos <= 0) return loader.get();
+    long now = System.nanoTime();
+    Entry<ShelvesResponse> cached = shelves.get(key);
+    if (cached != null && !cached.expired(now)) return cached.value();
+    ShelvesResponse loaded = loader.get();
+    if (shelves.size() >= MAX_ENTRIES) shelves.clear();
+    shelves.put(key, new Entry<>(loaded, now + ttlNanos));
+    return loaded;
+  }
+
   public ProductView detail(String slug, Supplier<ProductView> loader) {
     if (ttlNanos <= 0) return loader.get();
     long now = System.nanoTime();
@@ -87,6 +103,7 @@ public class CatalogCache {
     site = null;
     categories = null;
     pages.clear();
+    shelves.clear();
     details.clear();
   }
 }

@@ -1,11 +1,98 @@
 import createClient from "openapi-fetch";
 import type { paths, components, operations } from "./schema";
 
-export type Models = components["schemas"] & {
+export type FulfillmentTag = "RECHARGE" | "ACCOUNT" | "CODE_VERIFY" | "CUSTOM";
+export type CatalogSort = "priority" | "latest" | "price_asc" | "price_desc";
+
+export interface CategoryItem {
+  id: number;
+  name: string;
+  slug: string;
+  sortOrder?: number;
+  subtitle?: string | null;
+}
+
+export interface CategoryInputBody {
+  name: string;
+  slug: string;
+  sortOrder?: number | null;
+  subtitle?: string | null;
+}
+
+export interface SeriesVariantPreview {
+  slug: string;
+  title: string;
+  variantLabel?: string | null;
+  fulfillmentTag: FulfillmentTag;
+  minPrice?: number | null;
+  purchasable: boolean;
+}
+
+export interface SiblingProduct {
+  id: number;
+  slug: string;
+  title: string;
+  variantLabel?: string | null;
+  fulfillmentTag: FulfillmentTag;
+  minPrice?: number | null;
+  purchasable: boolean;
+}
+
+export type Models = Omit<
+  components["schemas"],
+  "Category" | "CategoryInput" | "ProductView" | "ProductInput" | "Page"
+> & {
   Profile: { email?: string | null; emailAuthEnabled?: boolean };
+  Category: CategoryItem;
+  CategoryInput: CategoryInputBody;
+  ProductView: components["schemas"]["ProductView"] & {
+    sortOrder?: number;
+    fulfillmentTag?: FulfillmentTag;
+    groupKey?: string | null;
+    groupTitle?: string | null;
+    variantLabel?: string | null;
+    taxonomyLocked?: boolean;
+    seriesCount?: number;
+    seriesMinPrice?: number | null;
+    seriesMaxPrice?: number | null;
+    seriesVariants?: SeriesVariantPreview[];
+    siblings?: SiblingProduct[];
+  };
+  ProductInput: components["schemas"]["ProductInput"] & {
+    sortOrder?: number;
+    fulfillmentTag?: FulfillmentTag | null;
+    groupKey?: string | null;
+    groupTitle?: string | null;
+    variantLabel?: string | null;
+    taxonomyLocked?: boolean;
+  };
+  Page: {
+    items: Models["ProductView"][];
+    total: number;
+    page: number;
+    size: number;
+  };
 };
 export type Product = Models["ProductView"];
-export type Query = NonNullable<operations["products"]["parameters"]["query"]>;
+export interface Shelf {
+  category: CategoryItem;
+  totalProducts: number;
+  cardCount: number;
+  items: Product[];
+}
+export interface ShelvesResponse {
+  totalProducts: number;
+  totalCards: number;
+  shelves: Shelf[];
+}
+export type Query = Omit<
+  NonNullable<operations["products"]["parameters"]["query"]>,
+  "sort"
+> & {
+  sort?: CatalogSort;
+  fulfillment?: FulfillmentTag;
+  grouped?: boolean;
+};
 export const api = createClient<paths>({ credentials: "same-origin" });
 
 export class ApiError extends Error {
@@ -46,10 +133,24 @@ export async function login(body: Models["Login"]) {
 }
 export const profile = (): Promise<Models["Profile"]> =>
   read(api.GET("/api/v1/auth/me"));
-export const categories = () => read(api.GET("/api/v1/categories"));
+export const categories = (): Promise<CategoryItem[]> =>
+  read(api.GET("/api/v1/categories")) as Promise<CategoryItem[]>;
 export const config = () => read(api.GET("/api/v1/site/config"));
-export const products = (query: Query) =>
-  read(api.GET("/api/v1/products", { params: { query } }));
+export const products = (query: Query): Promise<Models["Page"]> =>
+  read(
+    api.GET("/api/v1/products", {
+      params: { query: query as NonNullable<operations["products"]["parameters"]["query"]> },
+    }),
+  ) as Promise<Models["Page"]>;
+export const shelves = (
+  params: { fulfillment?: FulfillmentTag; grouped?: boolean } = {},
+): Promise<ShelvesResponse> => {
+  const sp = new URLSearchParams();
+  if (params.fulfillment) sp.set("fulfillment", params.fulfillment);
+  if (params.grouped !== undefined) sp.set("grouped", String(params.grouped));
+  const qs = sp.toString();
+  return jsonRequest<ShelvesResponse>("/api/v1/products/shelves" + (qs ? `?${qs}` : ""));
+};
 export const message = (error: unknown) =>
   error instanceof Error ? error.message : "请求失败";
 

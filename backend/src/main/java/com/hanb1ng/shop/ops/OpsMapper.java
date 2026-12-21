@@ -161,8 +161,8 @@ public interface OpsMapper {
     select
       count(*) as total,
       count(*) filter (where p.source_type = 'SELF' and (p.pricing_type = 'CUSTOM' or p.delivery_type = 'MANUAL')) as self_services,
-      count(*) filter (where c.slug = 'ai-goods') as ai_goods,
-      count(*) filter (where c.slug = 'recharge') as recharge
+      count(*) filter (where p.source_type = 'SUPPLIER' and p.fulfillment_tag <> 'RECHARGE') as ai_goods,
+      count(*) filter (where p.source_type = 'SUPPLIER' and p.fulfillment_tag = 'RECHARGE') as recharge
     from products p
     join categories c on c.id = p.category_id
     where p.status = 'PUBLISHED'

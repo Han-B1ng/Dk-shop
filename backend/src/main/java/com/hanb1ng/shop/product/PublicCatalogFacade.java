@@ -27,7 +27,7 @@ public class PublicCatalogFacade {
   public List<ProductView> searchPublished(String query, int limit) {
     int safeLimit = Math.max(1, Math.min(limit, 10));
     String q = query == null ? "" : query.trim();
-    return catalog.list(false, "", false, "", q, null, false, false, Sort.latest, 1, safeLimit).items();
+    return catalog.list(false, "", false, "", q, null, null, false, false, false, Sort.priority, 1, safeLimit).items();
   }
 
   public ProductView findPublishedBySlug(String slug) {

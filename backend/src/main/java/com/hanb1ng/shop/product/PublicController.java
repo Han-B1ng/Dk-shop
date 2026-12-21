@@ -40,19 +40,44 @@ public class PublicController {
     return ResponseEntity.ok().cacheControl(PUBLIC_METADATA_CACHE).body(cache.categories(db::categories));
   }
 
+  @GetMapping("/products/shelves")
+  public ShelvesResponse shelves(
+    Principal user,
+    @RequestParam(required = false) FulfillmentTag fulfillment,
+    @RequestParam(defaultValue = "true") boolean grouped
+  ) {
+    return catalog.shelves(name(user), fulfillment, grouped);
+  }
+
   @GetMapping("/products")
   public Page products(
     Principal user,
     @RequestParam(defaultValue = "") @Size(max = 120) String category,
     @RequestParam(defaultValue = "") @Size(max = 120) String q,
     @RequestParam(required = false) Delivery delivery,
+    @RequestParam(required = false) FulfillmentTag fulfillment,
     @RequestParam(defaultValue = "false") boolean services,
     @RequestParam(defaultValue = "false") boolean featured,
-    @RequestParam(defaultValue = "latest") Sort sort,
+    @RequestParam(defaultValue = "false") boolean grouped,
+    @RequestParam(defaultValue = "priority") Sort sort,
     @RequestParam(defaultValue = "1") @Min(1) @Max(1000000) int page,
     @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
   ) {
-    return catalog.list(false, name(user), false, category, q, delivery, services, featured, sort, page, size);
+    return catalog.list(
+      false,
+      name(user),
+      false,
+      category,
+      q,
+      delivery,
+      fulfillment,
+      services,
+      featured,
+      grouped,
+      sort,
+      page,
+      size
+    );
   }
 
   @GetMapping("/products/{slug}")
@@ -69,7 +94,21 @@ public class PublicController {
     @RequestParam(defaultValue = "1") @Min(1) @Max(1000000) int page,
     @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
   ) {
-    return catalog.list(false, user.getName(), true, "", "", null, false, false, Sort.latest, page, size);
+    return catalog.list(
+      false,
+      user.getName(),
+      true,
+      "",
+      "",
+      null,
+      null,
+      false,
+      false,
+      false,
+      Sort.latest,
+      page,
+      size
+    );
   }
 
   @PutMapping("/favorites/{slug}")

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from "vue";
+import { ref, watch, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api, read, message, ApiError, type Product } from "@shop/api-client";
 import {
@@ -7,6 +7,7 @@ import {
   useFavorite,
   price,
   deliveries,
+  fulfillmentLabel,
   syncTime,
   visibleProduct,
   productTitle,
@@ -40,9 +41,23 @@ const purchasable = computed(
       canPurchase(p.value, sku.value)
     ),
 );
-onMounted(async () => {
+const siblingFilter = ref("");
+const filteredSiblings = computed(() => {
+  const list = p.value?.siblings || [];
+  const keyword = siblingFilter.value.trim().toLowerCase();
+  if (!keyword) return list;
+  return list.filter((s) =>
+    `${s.variantLabel || ""} ${s.title}`.toLowerCase().includes(keyword),
+  );
+});
+async function loadDetail(slug: string) {
+  error.value = "";
+  photo.value = "";
+  siblingFilter.value = "";
   try {
-    const data = await read(api.GET("/api/v1/products/{slug}", { params }));
+    const data = await read(
+      api.GET("/api/v1/products/{slug}", { params: { path: { slug } } }),
+    );
     if (!visibleProduct(data, shop.simulatedOrders)) {
       await shop.init();
       if (!visibleProduct(data, shop.simulatedOrders)) {
@@ -75,7 +90,14 @@ onMounted(async () => {
         ? "商品不存在或已下架"
         : message(e);
   }
-});
+}
+watch(
+  () => String(route.params.slug),
+  (slug) => {
+    void loadDetail(slug);
+  },
+  { immediate: true },
+);
 const toggle = useFavorite();
 const images = computed(() => [
   ...new Set(
@@ -288,6 +310,54 @@ function copyLink() {
         >{{ purchasable ? "测试订单价格" : "公开参考价" }} · 同步于
         {{ syncTime(p.priceSyncedAt) }}</time
       >
+      <fieldset
+        v-if="p.siblings && p.siblings.length > 1"
+        class="sibling-switcher min-w-0 border-t border-line pt-4"
+      >
+        <legend class="mb-2.5 flex w-full items-center justify-between text-xs text-muted">
+          <span>系列款式（共 {{ p.siblings.length }} 款）</span>
+          <span v-if="p.groupTitle" class="truncate pl-2 opacity-75">{{ p.groupTitle }}</span>
+        </legend>
+        <input
+          v-if="p.siblings.length > 6"
+          v-model="siblingFilter"
+          class="field mb-2.5 w-full text-xs"
+          placeholder="快捷筛选款式（如 2FA、老号、恢复邮箱）"
+          aria-label="筛选同系列款式"
+        />
+        <div
+          class="sibling-grid grid gap-2"
+          :class="{ 'sibling-scroll': p.siblings.length > 6 }"
+        >
+          <RouterLink
+            v-for="sib in filteredSiblings"
+            :key="sib.id"
+            :to="'/products/' + sib.slug"
+            class="sibling-item rounded-lg border px-3 py-2 text-left transition"
+            :class="
+              sib.slug === p.slug
+                ? 'border-ink bg-line font-medium'
+                : 'border-line-strong hover:border-muted'
+            "
+            :aria-current="sib.slug === p.slug ? 'true' : undefined"
+          >
+            <div class="flex items-start justify-between gap-2 text-xs">
+              <span class="min-w-0 flex-1 leading-4">{{
+                sib.variantLabel || sib.title
+              }}</span>
+              <span v-if="sib.minPrice != null" class="price shrink-0">
+                ¥{{ Number(sib.minPrice).toFixed(2) }}
+              </span>
+            </div>
+            <div class="mt-1 flex items-center gap-1.5 text-[10px] text-muted">
+              <span class="sibling-tag">{{
+                fulfillmentLabel(sib.fulfillmentTag)
+              }}</span>
+              <span v-if="sib.slug === p.slug" class="ml-auto text-ink">当前</span>
+            </div>
+          </RouterLink>
+        </div>
+      </fieldset>
       <fieldset v-if="p.skus.length" class="min-w-0">
         <legend class="mb-3 text-xs text-muted">选择规格</legend>
         <div class="variants grid gap-2">
@@ -603,5 +673,18 @@ function copyLink() {
 }
 .variants {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+}
+.sibling-scroll {
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.sibling-item {
+  display: block;
+}
+.sibling-tag {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 6px;
 }
 </style>

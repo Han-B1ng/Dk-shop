@@ -168,7 +168,18 @@ class ShopApiTest {
       "formFields",
       "priceSyncedAt",
       "purchasable",
-      "unavailableReason"
+      "unavailableReason",
+      "sortOrder",
+      "fulfillmentTag",
+      "groupKey",
+      "groupTitle",
+      "variantLabel",
+      "taxonomyLocked",
+      "seriesCount",
+      "seriesMinPrice",
+      "seriesMaxPrice",
+      "seriesVariants",
+      "siblings"
     );
     var admin = login(true);
     http

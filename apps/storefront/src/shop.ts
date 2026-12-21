@@ -118,6 +118,30 @@ export const deliveries = {
   DOWNLOAD: "下载交付",
   LICENSE_KEY: "卡密交付",
 };
+export const fulfillmentTags = {
+  RECHARGE: "官方直充",
+  ACCOUNT: "成品账号",
+  CODE_VERIFY: "卡密接码",
+  CUSTOM: "定制开发",
+} as const;
+export function fulfillmentLabel(tag?: string | null) {
+  if (!tag) return "";
+  return fulfillmentTags[tag as keyof typeof fulfillmentTags] || "";
+}
+export function isSeriesCard(p: Product) {
+  return (p.seriesCount ?? 1) > 1;
+}
+export function seriesPrice(p: Product, simulatedOrders = true) {
+  if (p.pricingType === "CUSTOM") return "按需求报价";
+  const min = p.seriesMinPrice;
+  const max = p.seriesMaxPrice;
+  if (min == null) return price(p, undefined, simulatedOrders);
+  const prefix = simulatedOrders && p.purchasable ? "" : "参考价 ";
+  if (max != null && max > min) {
+    return `${prefix}¥${min.toFixed(2)} 起`;
+  }
+  return `${prefix}¥${min.toFixed(2)}`;
+}
 export function visibleProduct(p: Product, simulatedOrders: boolean) {
   return (
     simulatedOrders ||

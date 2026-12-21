@@ -73,15 +73,42 @@ interface SupplierMapper {
   @Select("select id from products where id=#{id} for no key update")
   Long lockProduct(long id);
 
+  @Select("select taxonomy_locked from products where id=#{id}")
+  Boolean isTaxonomyLocked(long id);
+
+  @Update(
+    """
+    update products
+    set category_id = #{categoryId},
+        sort_order = #{sortOrder},
+        fulfillment_tag = #{fulfillmentTag},
+        group_key = #{groupKey},
+        group_title = #{groupTitle},
+        variant_label = #{variantLabel}
+    where id = #{id} and taxonomy_locked = false
+    """
+  )
+  int updateUnlockedTaxonomy(
+    @Param("id") long id,
+    @Param("categoryId") long categoryId,
+    @Param("sortOrder") int sortOrder,
+    @Param("fulfillmentTag") String fulfillmentTag,
+    @Param("groupKey") String groupKey,
+    @Param("groupTitle") String groupTitle,
+    @Param("variantLabel") String variantLabel
+  );
+
   @Select(
     affectData = true,
     value = """
     insert into products(
       category_id,slug,title,summary,icon_text,cover_image,delivery_note,description,
-      extra_config,source_type,pricing_type,delivery_type,status,featured,price_rule_mode,price_rule_value
+      extra_config,source_type,pricing_type,delivery_type,status,featured,price_rule_mode,price_rule_value,
+      sort_order,fulfillment_tag,group_key,group_title,variant_label,taxonomy_locked
     ) values(
       #{categoryId},#{slug},#{title},#{summary},#{iconText},#{coverImage},#{deliveryNote},#{description},
-      cast(#{extraConfig} as jsonb),'SUPPLIER','COST_PLUS','API','PUBLISHED',#{featured},#{priceRuleMode},#{priceRuleValue}
+      cast(#{extraConfig} as jsonb),'SUPPLIER','COST_PLUS','API','PUBLISHED',#{featured},#{priceRuleMode},#{priceRuleValue},
+      #{sortOrder},#{fulfillmentTag},#{groupKey},#{groupTitle},#{variantLabel},false
     ) returning id
     """
   )
@@ -97,7 +124,12 @@ interface SupplierMapper {
     @Param("extraConfig") String extraConfig,
     @Param("featured") boolean featured,
     @Param("priceRuleMode") String priceRuleMode,
-    @Param("priceRuleValue") BigDecimal priceRuleValue
+    @Param("priceRuleValue") BigDecimal priceRuleValue,
+    @Param("sortOrder") int sortOrder,
+    @Param("fulfillmentTag") String fulfillmentTag,
+    @Param("groupKey") String groupKey,
+    @Param("groupTitle") String groupTitle,
+    @Param("variantLabel") String variantLabel
   );
 
   @Insert(

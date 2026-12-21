@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ElSwitch } from "element-plus";
 import { ref } from "vue";
-import type { Models, Product } from "@shop/api-client";
+import type { FulfillmentTag, Models, Product } from "@shop/api-client";
 const props = defineProps<{ item?: Product; groups: Models["Category"][]; busy: boolean }>();
 const emit = defineEmits<{ save: [value: Models["ProductInput"]]; close: [] }>();
 const item = props.item;
@@ -25,6 +25,12 @@ const draft = ref<Models["ProductInput"]>(
         formFields: item.formFields,
         images: [...item.images],
         skus: item.skus.map((s) => ({ ...s })),
+        sortOrder: item.sortOrder ?? 100,
+        fulfillmentTag: item.fulfillmentTag ?? "ACCOUNT",
+        groupKey: item.groupKey || "",
+        groupTitle: item.groupTitle || "",
+        variantLabel: item.variantLabel || "",
+        taxonomyLocked: true,
       }
     : {
         categoryId: props.groups[0]?.id || 0,
@@ -41,6 +47,12 @@ const draft = ref<Models["ProductInput"]>(
         formFields: [],
         skus: [],
         images: [],
+        sortOrder: 100,
+        fulfillmentTag: "CUSTOM",
+        groupKey: "",
+        groupTitle: "",
+        variantLabel: "",
+        taxonomyLocked: true,
       },
 );
 const sources = { SELF: "自营", SUPPLIER: "供应商" };
@@ -57,11 +69,20 @@ const deliveries = {
   LICENSE_KEY: "卡密",
   API: "API",
 };
+const fulfillments: Record<FulfillmentTag, string> = {
+  RECHARGE: "官方直充 / 代开",
+  ACCOUNT: "成品账号",
+  CODE_VERIFY: "卡密与接码",
+  CUSTOM: "定制开发",
+};
 const states = { DRAFT: "草稿", PUBLISHED: "上架", UNPUBLISHED: "下架" };
 function save() {
   emit("save", {
     ...draft.value,
     coverImage: draft.value.coverImage?.trim() || undefined,
+    groupKey: draft.value.groupKey?.trim() || null,
+    groupTitle: draft.value.groupTitle?.trim() || null,
+    variantLabel: draft.value.variantLabel?.trim() || null,
     images: draft.value.images.map((url) => url.trim()),
   });
 }
@@ -78,6 +99,10 @@ function save() {
           ><el-option v-for="c in groups" :key="c.id" :value="c.id" :label="c.name" /></el-select
       ></label>
       <label
+        >交付形态（二级筛选）<el-select v-model="draft.fulfillmentTag"
+          ><el-option v-for="(v, k) in fulfillments" :key="k" :value="k" :label="v" /></el-select
+      ></label>
+      <label
         >来源<el-select v-model="draft.sourceType"
           ><el-option v-for="(v, k) in sources" :key="k" :value="k" :label="v" /></el-select
       ></label>
@@ -89,10 +114,24 @@ function save() {
         >交付方式<el-select v-model="draft.deliveryType"
           ><el-option v-for="(v, k) in deliveries" :key="k" :value="k" :label="v" /></el-select
       ></label>
+      <label
+        >组内排序权重（越小越靠前）<el-input-number
+          v-model="draft.sortOrder"
+          :min="0"
+          :max="99999"
+          :precision="0"
+          :controls="false"
+      /></label>
+      <label>系列标识 groupKey（同系列折叠）<el-input v-model="draft.groupKey" maxlength="80" placeholder="如 gmail-mailboxes" /></label>
+      <label>系列总名 groupTitle<el-input v-model="draft.groupTitle" maxlength="120" placeholder="如 Gmail 精选谷歌邮箱系列" /></label>
+      <label>子款式短名 variantLabel<el-input v-model="draft.variantLabel" maxlength="120" placeholder="如 有2FA · 新号混合IP" /></label>
       <label>无图符号<el-input v-model="draft.iconText" maxlength="32" /></label>
       <label>封面图 HTTPS 地址<el-input v-model="draft.coverImage" maxlength="512" /></label>
     </div>
-    <label>设为首页精选（featured）<el-switch v-model="draft.featured" /></label>
+    <div class="row">
+      <label>设为首页精选（featured）<el-switch v-model="draft.featured" /></label>
+      <label>锁定分类与分组（防上游同步覆盖）<el-switch v-model="draft.taxonomyLocked" /></label>
+    </div>
     <label>一句话简介<el-input v-model="draft.summary" required maxlength="255" /></label>
     <label>交付说明<el-input v-model="draft.deliveryNote" maxlength="255" /></label>
     <label

@@ -7,6 +7,7 @@ import com.hanb1ng.shop.pricing.PricingService;
 import com.hanb1ng.shop.product.CatalogCache;
 import com.hanb1ng.shop.product.Models.Attribute;
 import com.hanb1ng.shop.product.Models.FormField;
+import com.hanb1ng.shop.product.ProductTaxonomyClassifier;
 import com.hanb1ng.shop.supplier.HongyuClient.HongyuCommodity;
 import com.hanb1ng.shop.supplier.HongyuClient.RawWidget;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -181,10 +182,14 @@ public class SupplierSyncService {
   @Transactional
   public SyncResult syncItems(List<HongyuCommodity> commodities) {
     Instant now = Instant.now();
-    Long goodsCatId = db.findCategoryIdBySlug("ai-goods");
-    Long rechargeCatId = db.findCategoryIdBySlug("recharge");
-    if (goodsCatId == null || rechargeCatId == null) {
-      throw new IllegalStateException("缺少基础分类 ai-goods 或 recharge");
+    Map<String, Long> categoryIds = new HashMap<>();
+    for (String slug : List.of("openai", "coding-ai", "gemini", "creative-office", "accounts", "services")) {
+      Long id = db.findCategoryIdBySlug(slug);
+      if (id != null) categoryIds.put(slug, id);
+    }
+    Long fallbackCategoryId = categoryIds.get("creative-office");
+    if (fallbackCategoryId == null) {
+      throw new IllegalStateException("缺少基础分类 creative-office，请检查数据库迁移 V11");
     }
 
     var existingByExt = new HashMap<String, SupplierMapper.SupplierProductRow>();
@@ -199,6 +204,18 @@ public class SupplierSyncService {
     for (var c : commodities) {
       seenExternalIds.add(c.externalId());
       String kind = classifyKind(c);
+      String tagsText = c.tags() == null ? "" : String.join(" ", c.tags());
+      String title = buildTitle(c);
+      String summary = buildSummary(kind);
+      var taxonomy = ProductTaxonomyClassifier.classify(
+        c.externalId(),
+        "SUPPLIER",
+        "COST_PLUS",
+        c.name(),
+        summary,
+        tagsText
+      );
+      long categoryId = categoryIds.getOrDefault(taxonomy.categorySlug(), fallbackCategoryId);
       var existing = existingByExt.get(c.externalId());
 
       if (existing != null && existing.productId() != null && db.lockProduct(existing.productId()) != null) {
@@ -212,6 +229,17 @@ public class SupplierSyncService {
           c.inStock(),
           now
         );
+        if (!Boolean.TRUE.equals(db.isTaxonomyLocked(existing.productId()))) {
+          db.updateUnlockedTaxonomy(
+            existing.productId(),
+            categoryId,
+            taxonomy.sortOrder(),
+            taxonomy.fulfillmentTag(),
+            taxonomy.groupKey(),
+            taxonomy.groupTitle(),
+            taxonomy.variantLabel()
+          );
+        }
         if (db.countSkus(existing.productId()) == 0) {
           BigDecimal initialDisplay = pricing.calculateInitialDisplayPrice(
             c.price(),
@@ -223,10 +251,7 @@ public class SupplierSyncService {
         pricing.syncSupplierReferencePrice(existing.productId(), c.price());
         updated++;
       } else {
-        long categoryId = "RECHARGE".equals(kind) ? rechargeCatId : goodsCatId;
         String slug = resolveUniqueSlug(c);
-        String title = buildTitle(c);
-        String summary = buildSummary(kind);
         String iconText = detectIcon(c);
         String deliveryNote = SupplierAdapter.DEFAULT_UNAVAILABLE_REASON;
         String description = buildDescription(c, kind);
@@ -250,7 +275,12 @@ public class SupplierSyncService {
           extraConfig,
           featured,
           ruleMode.name(),
-          ruleValue
+          ruleValue,
+          taxonomy.sortOrder(),
+          taxonomy.fulfillmentTag(),
+          taxonomy.groupKey(),
+          taxonomy.groupTitle(),
+          taxonomy.variantLabel()
         );
         db.insertSku(productId, extractSkuName(c.name()), c.price(), displayPrice, 1);
         db.upsertSupplierProduct(

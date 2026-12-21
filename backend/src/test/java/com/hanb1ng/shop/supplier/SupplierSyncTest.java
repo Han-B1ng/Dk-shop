@@ -161,21 +161,34 @@ class SupplierSyncTest {
       "remoteActive"
     );
 
-    // 2. Category classification: recharge vs ai-goods
+    // 2. Category classification onto the 6 primary categories
     http
-      .perform(get(BASE + "/products?category=recharge"))
+      .perform(get(BASE + "/products?category=openai"))
       .andExpect(status().isOk())
-      .andExpect(jsonPath("$.total").value(2))
-      .andExpect(jsonPath("$.items[*].slug").value(org.hamcrest.Matchers.containsInAnyOrder("chatgpt-plus", "gemini-999")));
+      .andExpect(jsonPath("$.total").value(1))
+      .andExpect(jsonPath("$.items[0].slug").value("chatgpt-plus"));
 
     http
-      .perform(get(BASE + "/products?category=ai-goods"))
+      .perform(get(BASE + "/products?category=coding-ai"))
       .andExpect(status().isOk())
       .andExpect(jsonPath("$.total").value(1))
       .andExpect(jsonPath("$.items[0].slug").value("claude-pro"))
       .andExpect(jsonPath("$.items[0].featured").value(false))
       .andExpect(jsonPath("$.items[0].attributes.length()").value(4))
       .andExpect(jsonPath("$.items[0].formFields.length()").value(0));
+
+    http
+      .perform(get(BASE + "/products?category=gemini"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.total").value(1))
+      .andExpect(jsonPath("$.items[0].slug").value("gemini-999"));
+
+    // Shelves endpoint returns grouped shelves in category sort_order
+    http
+      .perform(get(BASE + "/products/shelves"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.shelves.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(4)))
+      .andExpect(jsonPath("$.shelves[0].category.slug").value("openai"));
 
     // Recharge item without remote widgets gets default recharge formFields
     http

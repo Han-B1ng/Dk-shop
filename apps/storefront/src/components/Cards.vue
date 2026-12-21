@@ -5,6 +5,9 @@ import {
   productTitle,
   productSummary,
   price,
+  seriesPrice,
+  isSeriesCard,
+  fulfillmentLabel,
   useShop,
   useFavorite,
 } from "../shop";
@@ -22,6 +25,20 @@ function cover(product: Product) {
     ? product.coverImage
     : undefined;
 }
+
+function cardTitle(p: Product) {
+  if (isSeriesCard(p) && p.groupTitle) return p.groupTitle;
+  return productTitle(p, shop.simulatedOrders);
+}
+
+function previewVariants(p: Product) {
+  return (p.seriesVariants || []).slice(0, 3);
+}
+
+function extraVariantCount(p: Product) {
+  const total = p.seriesCount ?? p.seriesVariants?.length ?? 1;
+  return Math.max(0, total - 3);
+}
 </script>
 
 <template>
@@ -30,6 +47,7 @@ function cover(product: Product) {
       v-for="(p, index) in items"
       :key="p.id"
       class="social-card product-card"
+      :class="{ 'series-card': isSeriesCard(p) }"
       @pointermove="moveSpotlight"
     >
       <RouterLink :to="'/products/' + p.slug" class="product-card-body">
@@ -43,7 +61,10 @@ function cover(product: Product) {
           <span class="card-number" aria-hidden="true">{{
             String(index + 1).padStart(2, "0")
           }}</span>
-          <StatusBadge :product="p" />
+          <span v-if="isSeriesCard(p)" class="series-badge">
+            {{ p.seriesCount }} 款可选
+          </span>
+          <StatusBadge v-else :product="p" />
           <span v-if="p.featured" class="card-featured">精选</span>
         </div>
         <img
@@ -57,17 +78,40 @@ function cover(product: Product) {
           @error="broken.add(p.coverImage!)"
         />
         <div class="social-body">
-          <h3>{{ productTitle(p, shop.simulatedOrders) }}</h3>
-          <p class="line-clamp-2">
+          <h3>{{ cardTitle(p) }}</h3>
+          <div v-if="isSeriesCard(p) && previewVariants(p).length" class="variant-previews">
+            <span
+              v-for="v in previewVariants(p)"
+              :key="v.slug"
+              class="variant-chip"
+            >
+              {{ v.variantLabel || v.title }}
+            </span>
+            <span v-if="extraVariantCount(p) > 0" class="variant-chip more">
+              +{{ extraVariantCount(p) }}
+            </span>
+          </div>
+          <p v-else class="line-clamp-2">
             {{ productSummary(p, shop.simulatedOrders) }}
           </p>
         </div>
-        <p v-if="shop.simulatedOrders && p.deliveryNote" class="delivery-note">
+        <p
+          v-if="!isSeriesCard(p) && fulfillmentLabel(p.fulfillmentTag) && p.fulfillmentTag !== 'CUSTOM'"
+          class="delivery-note"
+        >
+          <span>{{ fulfillmentLabel(p.fulfillmentTag) }}</span>
+          <template v-if="shop.simulatedOrders && p.deliveryNote">
+            · {{ p.deliveryNote }}
+          </template>
+        </p>
+        <p v-else-if="shop.simulatedOrders && p.deliveryNote" class="delivery-note">
           <Icon name="clock" /><span>{{ p.deliveryNote }}</span>
         </p>
         <div class="social-bottom">
           <span class="price">{{
-            price(p, undefined, shop.simulatedOrders)
+            isSeriesCard(p)
+              ? seriesPrice(p, shop.simulatedOrders)
+              : price(p, undefined, shop.simulatedOrders)
           }}</span>
           <span class="card-link"><Icon name="arrow-up-right" /></span>
         </div>
@@ -76,8 +120,7 @@ function cover(product: Product) {
         type="button"
         class="card-favorite icon-button"
         :aria-label="
-          (p.favorite ? '取消收藏' : '收藏') +
-          productTitle(p, shop.simulatedOrders)
+          (p.favorite ? '取消收藏' : '收藏') + cardTitle(p)
         "
         :aria-pressed="p.favorite"
         :disabled="shop.saving.has(p.slug)"

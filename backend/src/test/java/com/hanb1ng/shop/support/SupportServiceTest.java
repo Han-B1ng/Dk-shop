@@ -64,7 +64,18 @@ class SupportServiceTest {
       List.of(),
       Instant.now(),
       true,
-      null
+      null,
+      10,
+      FulfillmentTag.RECHARGE,
+      "chatgpt-plus-family",
+      "ChatGPT Plus / Go 会员系列",
+      "Plus 官方直充 · 月卡",
+      false,
+      1,
+      new BigDecimal("148.00"),
+      new BigDecimal("148.00"),
+      List.of(),
+      List.of()
     );
     when(catalog.searchPublished(anyString(), anyInt())).thenReturn(List.of(published));
     when(catalog.site()).thenReturn(

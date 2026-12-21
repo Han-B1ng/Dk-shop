@@ -69,7 +69,7 @@ const paymentProcurementPanel = ref<{ reload: () => Promise<void> }>();
 const pricingDrawer = ref(false);
 const drawerPricing = ref<ProductPricing>();
 const drawerSettings = ref<PricingSettings>();
-const group = ref({ id: 0, name: "", slug: "" });
+const group = ref({ id: 0, name: "", slug: "", sortOrder: 100, subtitle: "" });
 const fields = {
   name: "商城名称",
   announcement: "公告",
@@ -200,10 +200,11 @@ async function remove(item: Product) {
   await load();
 }
 function reset() {
-  group.value = { id: 0, name: "", slug: "" };
+  group.value = { id: 0, name: "", slug: "", sortOrder: 100, subtitle: "" };
 }
 async function saveGroup() {
-  const { id, ...body } = group.value;
+  const { id, name, slug, sortOrder, subtitle } = group.value;
+  const body = { name, slug, sortOrder: Number(sortOrder) || 100, subtitle: subtitle?.trim() || null };
   if (id) await api.PUT("/api/v1/admin/categories/{id}", { params: { path: { id } }, body });
   else await api.POST("/api/v1/admin/categories", { body });
   reset();
@@ -304,8 +305,16 @@ async function saveSite() {
         <p v-if="!groups.length">请先创建分类。</p>
         <el-table :data="data?.items" row-key="id">
           <el-table-column prop="title" label="名称" min-width="150" />
-          <el-table-column prop="slug" label="Slug" min-width="150" />
-          <el-table-column label="精选" width="76">
+          <el-table-column label="系列 / 锁定" min-width="140">
+            <template #default="{ row }">
+              <div class="flex flex-wrap gap-1">
+                <el-tag v-if="row.groupKey" size="small" type="info">{{ row.groupKey }}</el-tag>
+                <el-tag v-if="row.taxonomyLocked" size="small" type="success">已锁</el-tag>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column prop="sortOrder" label="权重" width="70" />
+          <el-table-column label="精选" width="70">
             <template #default="{ row }"
               ><el-tag v-if="row.featured" type="warning">精选</el-tag></template
             >
@@ -445,18 +454,25 @@ async function saveSite() {
             v-model.trim="group.slug"
             placeholder="分类 slug"
             required
-          /><el-button type="primary" native-type="submit">{{
+          /><el-input-number
+            v-model="group.sortOrder"
+            :min="0"
+            :max="99999"
+            :precision="0"
+            :controls="false"
+            aria-label="排序权重"
+          /><el-input v-model.trim="group.subtitle" placeholder="简短说明（选填）" /><el-button type="primary" native-type="submit">{{
             group.id ? "保存修改" : "新建分类"
           }}</el-button
           ><el-button v-if="group.id" @click="reset">取消</el-button>
         </form>
         <el-table :data="groups"
-          ><el-table-column prop="name" label="分类" /><el-table-column
+          ><el-table-column prop="sortOrder" label="权重" width="80" /><el-table-column prop="name" label="分类" /><el-table-column
             prop="slug"
             label="Slug"
-          /><el-table-column label="操作"
+          /><el-table-column prop="subtitle" label="说明" min-width="160" /><el-table-column label="操作"
             ><template #default="{ row }"
-              ><el-button @click="group = { ...row }">编辑</el-button
+              ><el-button @click="group = { id: row.id, name: row.name, slug: row.slug, sortOrder: row.sortOrder ?? 100, subtitle: row.subtitle || '' }">编辑</el-button
               ><el-button link type="danger" @click="run(() => removeGroup(row))"
                 >删除</el-button
               ></template
