@@ -38,7 +38,7 @@ class AccountService {
       if (email == null || code == null) {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请输入邮箱和验证码");
       }
-      if (!codes.verify(email, EmailCodes.Purpose.REGISTER, code) || email.equals(settings.adminEmail())) {
+      if (!codes.verify(email, EmailCodes.Purpose.REGISTER, code) || settings.isAdminEmail(email)) {
         throw invalidCode();
       }
     }
@@ -69,10 +69,12 @@ class AccountService {
   @Transactional(noRollbackFor = ResponseStatusException.class)
   public String openSession(Accounts.Account account, boolean admin, String code, String userAgent) {
     if (admin && settings.adminVerificationRequired()) {
-      if (settings.adminEmail() == null) {
+      if (settings.adminEmails().isEmpty()) {
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "管理员邮箱尚未配置");
       }
-      if (!codes.verify(settings.adminEmail(), EmailCodes.Purpose.ADMIN_LOGIN, code)) {
+      boolean verified = settings.adminEmails().stream()
+        .anyMatch(e -> codes.verify(e, EmailCodes.Purpose.ADMIN_LOGIN, code));
+      if (!verified) {
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "请输入有效的管理员邮箱验证码");
       }
     }

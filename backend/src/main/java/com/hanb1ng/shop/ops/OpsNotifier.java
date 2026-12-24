@@ -47,7 +47,7 @@ public class OpsNotifier {
     ObjectMapper json
   ) {
     this.mail = mail;
-    this.adminEmail = adminEmail == null ? "" : adminEmail.strip();
+    this.adminEmail = primaryAdminEmail(adminEmail);
     this.webhookUrl = webhookUrl == null ? "" : webhookUrl.strip();
     this.json = json;
     this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -233,6 +233,15 @@ public class OpsNotifier {
     } catch (Exception e) {
       log.warn("Webhook 运营通知发送失败");
     }
+  }
+
+  static String primaryAdminEmail(String raw) {
+    if (raw == null || raw.isBlank()) return "";
+    for (String part : raw.split("[,;]")) {
+      String trimmed = part.strip();
+      if (!trimmed.isEmpty()) return trimmed.toLowerCase(Locale.ROOT);
+    }
+    return "";
   }
 
   private static String safe(String s) {

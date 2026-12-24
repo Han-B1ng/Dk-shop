@@ -29,7 +29,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 @SpringBootTest(properties = {
   "spring.datasource.url=jdbc:postgresql://localhost:${SHOP_DB_PORT:15432}/shop_test",
-  "shop.auth.admin-email=m4-admin@example.test",
+  "shop.auth.admin-email=m4-admin@example.test, M4-Backup@example.test",
   "shop.auth.admin-password=",
   "shop.auth.email-enabled=false",
   "shop.orders.enabled=true",
@@ -42,6 +42,7 @@ class EmailAuthApiTest {
   private static final String START_PASSWORD = "initial-test-password";
   private static final String NEW_PASSWORD = "updated-test-password";
   private static final String ADMIN_EMAIL = "m4-admin@example.test";
+  private static final String BACKUP_ADMIN_EMAIL = "m4-backup@example.test";
 
   @Autowired MockMvc http;
   @Autowired ObjectMapper json;
@@ -57,9 +58,10 @@ class EmailAuthApiTest {
   @AfterEach
   void removeFixtures() {
     db.update("delete from users where username in (?,?)", username, username + "_other");
-    db.update("delete from auth_email_codes where email in (?,?,?)", email, "unknown-" + email, ADMIN_EMAIL);
-    db.update("delete from auth_code_limits where key in (?,?,?,?)",
-      "email:" + email, "email:unknown-" + email, "email:" + ADMIN_EMAIL, "ip:" + remote);
+    db.update("delete from auth_email_codes where email in (?,?,?,?)",
+      email, "unknown-" + email, ADMIN_EMAIL, BACKUP_ADMIN_EMAIL);
+    db.update("delete from auth_code_limits where key in (?,?,?,?,?)",
+      "email:" + email, "email:unknown-" + email, "email:" + ADMIN_EMAIL, "email:" + BACKUP_ADMIN_EMAIL, "ip:" + remote);
   }
 
   @Test
@@ -169,6 +171,19 @@ class EmailAuthApiTest {
     postJson("/auth/login", login).andExpect(status().isOk())
       .andExpect(jsonPath("$.admin").value(true)).andExpect(jsonPath("$.email").value(ADMIN_EMAIL));
     postJson("/auth/login", login).andExpect(status().isForbidden());
+
+    // Backup admin email can also request ADMIN_LOGIN code and sign in, with replay blocked
+    String backupCode = requestCode(BACKUP_ADMIN_EMAIL, EmailCodes.Purpose.ADMIN_LOGIN);
+    var backupLogin = Map.of("username", username, "password", START_PASSWORD, "code", backupCode);
+    postJson("/auth/login", backupLogin).andExpect(status().isOk())
+      .andExpect(jsonPath("$.admin").value(true)).andExpect(jsonPath("$.email").value(ADMIN_EMAIL));
+    postJson("/auth/login", backupLogin).andExpect(status().isForbidden());
+
+    // Neither admin email can be registered by a normal user
+    postJson("/auth/code", Map.of("email", ADMIN_EMAIL, "purpose", "REGISTER")).andExpect(status().isNoContent());
+    postJson("/auth/code", Map.of("email", BACKUP_ADMIN_EMAIL, "purpose", "REGISTER")).andExpect(status().isNoContent());
+    verify(delivery, never()).send(eq(ADMIN_EMAIL), eq(EmailCodes.Purpose.REGISTER), anyString());
+    verify(delivery, never()).send(eq(BACKUP_ADMIN_EMAIL), eq(EmailCodes.Purpose.REGISTER), anyString());
   }
 
   private String requestCode(String recipient, EmailCodes.Purpose purpose) throws Exception {

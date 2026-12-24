@@ -75,8 +75,8 @@ class EmailCodes implements DisposableBean {
   private void deliverIfEligible(String email, Purpose purpose, String code) {
     try {
       boolean eligible = switch (purpose) {
-        case ADMIN_LOGIN -> email.equals(settings.adminEmail());
-        case REGISTER -> !email.equals(settings.adminEmail()) && accounts.findByEmail(email) == null;
+        case ADMIN_LOGIN -> settings.isAdminEmail(email);
+        case REGISTER -> !settings.isAdminEmail(email) && accounts.findByEmail(email) == null;
         case RESET -> {
           var account = accounts.findByEmail(email);
           yield account != null && account.role().equals("USER");
