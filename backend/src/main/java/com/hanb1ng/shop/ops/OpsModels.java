@@ -146,6 +146,10 @@ public final class OpsModels {
       "outOfStockSupplierProducts",
       "supplierStatus",
       "opsStatus",
+      "todayPv",
+      "todayUv",
+      "monthRevenue",
+      "monthNetProfit",
     }
   )
   public record DashboardSummary(
@@ -156,7 +160,11 @@ public final class OpsModels {
     List<InvertedProduct> invertedProducts,
     long outOfStockSupplierProducts,
     SupplierStatus supplierStatus,
-    OpsStatus opsStatus
+    OpsStatus opsStatus,
+    long todayPv,
+    long todayUv,
+    BigDecimal monthRevenue,
+    BigDecimal monthNetProfit
   ) {}
 
   @Schema(requiredProperties = { "emailConfigured", "webhookConfigured", "dispatched", "sentAt" })

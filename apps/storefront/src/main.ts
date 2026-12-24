@@ -4,6 +4,7 @@ import { createRouter, createWebHistory } from "vue-router";
 import App from "./App.vue";
 import Catalog from "./pages/Catalog.vue";
 import { useShop } from "./shop";
+import { trackEvent } from "./analytics";
 import "./styles/main.css";
 import "./styles/support.css";
 
@@ -114,5 +115,6 @@ router.afterEach((to) => {
   if (key !== "detail") {
     document.title = routeTitles[key] || "Han_B1ng Shop";
   }
+  trackEvent({ eventType: "PAGE_VIEW", route: key || to.path });
 });
 app.use(router).mount("#app");

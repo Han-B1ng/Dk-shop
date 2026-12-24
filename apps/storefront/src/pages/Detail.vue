@@ -16,6 +16,7 @@ import {
 } from "../shop";
 import { getServiceGuide } from "../services-content";
 import { canPurchase, testNotice, yuan } from "../order-flow";
+import { trackEvent } from "../analytics";
 import Icon from "../components/Icon.vue";
 import StatusBadge from "../components/StatusBadge.vue";
 import ProductStage from "../components/ProductStage.vue";
@@ -84,7 +85,14 @@ async function loadDetail(slug: string) {
     invalid.value = "";
     failed.value = new Set<string>();
     p.value = data;
-    document.title = `${productTitle(data, shop.simulatedOrders)} · Han_B1ng Shop`;
+    const displayTitle = productTitle(data, shop.simulatedOrders);
+    document.title = `${displayTitle} · Han_B1ng Shop`;
+    trackEvent({
+      eventType: "PRODUCT_VIEW",
+      route: "detail",
+      productSlug: data.slug,
+      productTitle: displayTitle,
+    });
     const draft =
       shop.simulatedOrders && shop.checkout?.slug === data.slug
         ? shop.checkout
@@ -239,6 +247,12 @@ function inquire(action: "telegram" | "copy") {
     }
   }
   const draft = lines.join("\n");
+  trackEvent({
+    eventType: "INQUIRY_CLICK",
+    route: "detail",
+    productSlug: p.value.slug,
+    productTitle: productTitle(p.value, shop.simulatedOrders),
+  });
   if (action === "copy") return shop.copy(draft, "需求单");
   const url = new URL(shop.site?.telegram || "https://t.me/HAN_B1NG");
   url.searchParams.set("text", draft);

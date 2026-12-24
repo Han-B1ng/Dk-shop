@@ -3,6 +3,7 @@ import { reactive, ref, watch } from "vue";
 import { api, read, message, type Models } from "@shop/api-client";
 import { useShop } from "../shop";
 import { serviceRequestReceiptKey } from "../support";
+import { trackEvent } from "../analytics";
 import Icon from "./Icon.vue";
 
 const props = defineProps<{
@@ -42,6 +43,12 @@ async function submit() {
       }),
     );
     created.value = res;
+    trackEvent({
+      eventType: "INQUIRY_CLICK",
+      route: props.productSlug ? "detail" : "services",
+      productSlug: props.productSlug || undefined,
+      productTitle: form.serviceTitle.trim() || "定制服务需求",
+    });
     form.detail = "";
     try {
       sessionStorage.setItem(serviceRequestReceiptKey, JSON.stringify({ requestNo: res.requestNo, contact }));

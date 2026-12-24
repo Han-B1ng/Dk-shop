@@ -48,7 +48,7 @@ class Security {
     HttpSessionSecurityContextRepository sessions, AccountSessions activeSessions, AuthSettings settings
   ) throws Exception {
     return http
-      .csrf(c -> c.ignoringRequestMatchers("/api/v1/payments/notify/**"))
+      .csrf(c -> c.ignoringRequestMatchers("/api/v1/payments/notify/**", "/api/v1/analytics/event"))
       .securityContext(c -> c.securityContextRepository(sessions))
       .addFilterAfter(activeSessions.validationFilter(), SecurityContextHolderFilter.class)
       .requestCache(c -> c.disable())
@@ -88,7 +88,8 @@ class Security {
             "/api/v1/support/sessions",
             "/api/v1/support/sessions/*/messages",
             "/api/v1/payments/notify/alipay",
-            "/api/v1/payments/notify/wechat"
+            "/api/v1/payments/notify/wechat",
+            "/api/v1/analytics/event"
           ).permitAll()
           .anyRequest().denyAll();
       })

@@ -40,8 +40,14 @@ export interface SiblingProduct {
 
 export type Models = Omit<
   components["schemas"],
-  "Category" | "CategoryInput" | "ProductView" | "ProductInput" | "Page"
+  "Category" | "CategoryInput" | "ProductView" | "ProductInput" | "Page" | "DashboardSummary"
 > & {
+  DashboardSummary: components["schemas"]["DashboardSummary"] & {
+    todayPv: number;
+    todayUv: number;
+    monthRevenue: number;
+    monthNetProfit: number;
+  };
   Profile: { email?: string | null; emailAuthEnabled?: boolean };
   Category: CategoryItem;
   CategoryInput: CategoryInputBody;
@@ -610,7 +616,7 @@ export const support = {
 
 async function jsonRequest<T>(
   url: string,
-  method: "GET" | "POST" | "PUT" = "GET",
+  method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
   body?: unknown,
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
@@ -633,6 +639,7 @@ async function jsonRequest<T>(
       problem?.message || "服务暂不可用，请稍后重试",
     );
   }
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -772,4 +779,177 @@ export const procurement = {
       `/api/v1/admin/procurement/orders/${encodeURIComponent(requestNo)}/query`,
       "POST",
     ),
+};
+
+// ---- #4 Privacy-Friendly Analytics ----
+
+export interface DailyTrendPoint {
+  date: string;
+  pv: number;
+  uv: number;
+}
+
+export interface SourceStat {
+  source: string;
+  pv: number;
+  uv: number;
+  ratio: number;
+}
+
+export interface TopProductStat {
+  productSlug: string;
+  productTitle: string;
+  views: number;
+  inquiryClicks: number;
+}
+
+export interface AnalyticsOverview {
+  days: number;
+  todayPv: number;
+  todayUv: number;
+  totalPv: number;
+  totalUv: number;
+  dailyTrend: DailyTrendPoint[];
+  sources: SourceStat[];
+  topProducts: TopProductStat[];
+}
+
+export const analytics = {
+  overview: (days = 7) =>
+    jsonRequest<AnalyticsOverview>(
+      `/api/v1/admin/analytics/overview?days=${encodeURIComponent(String(days))}`,
+    ),
+};
+
+// ---- #5 Manual Finance Ledger & Monthly Gross Margin ----
+
+export type FinanceRecordType = "SALE_INCOME" | "REFUND" | "EXPENSE";
+export type FinanceCategory =
+  | "AI_GOODS"
+  | "RECHARGE"
+  | "CUSTOM_SERVICE"
+  | "DIGITAL_SELF"
+  | "OTHER";
+export type FinancePaymentMethod = "WECHAT" | "ALIPAY" | "USDT" | "BANK" | "OTHER";
+
+export interface FinanceRecordInput {
+  recordDate: string;
+  recordType: FinanceRecordType;
+  category: FinanceCategory;
+  title: string;
+  productSlug?: string | null;
+  customerContact?: string | null;
+  revenueAmount: number;
+  costAmount: number;
+  feeAmount: number;
+  paymentMethod: FinancePaymentMethod;
+  note?: string | null;
+}
+
+export interface FinanceRecordView {
+  id: number;
+  recordNo: string;
+  recordDate: string;
+  recordType: FinanceRecordType;
+  category: FinanceCategory;
+  title: string;
+  productSlug: string | null;
+  customerContact: string | null;
+  revenueAmount: number;
+  costAmount: number;
+  feeAmount: number;
+  netProfit: number;
+  paymentMethod: FinancePaymentMethod;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinanceRecordPage {
+  items: FinanceRecordView[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export interface FinancePeriodTotals {
+  orderCount: number;
+  revenue: number;
+  cost: number;
+  fee: number;
+  refund: number;
+  expense: number;
+  netProfit: number;
+  marginRate: number;
+}
+
+export interface MonthlyFinanceRow {
+  month: string;
+  orderCount: number;
+  revenue: number;
+  cost: number;
+  fee: number;
+  refund: number;
+  expense: number;
+  netProfit: number;
+  marginRate: number;
+}
+
+export interface CategoryFinanceRow {
+  category: FinanceCategory;
+  count: number;
+  revenue: number;
+  netProfit: number;
+}
+
+export interface FinanceSummary {
+  currentMonth: FinancePeriodTotals;
+  allTime: FinancePeriodTotals;
+  monthlyReport: MonthlyFinanceRow[];
+  byCategory: CategoryFinanceRow[];
+}
+
+export interface FinanceProductPreset {
+  productId: number;
+  slug: string;
+  title: string;
+  category: FinanceCategory;
+  displayPrice: number | null;
+  referenceCost: number | null;
+}
+
+export const finance = {
+  summary: (months = 6) =>
+    jsonRequest<FinanceSummary>(
+      `/api/v1/admin/finance/summary?months=${encodeURIComponent(String(months))}`,
+    ),
+  records: (
+    filters: {
+      month?: string;
+      type?: FinanceRecordType | "";
+      category?: FinanceCategory | "";
+      q?: string;
+      page?: number;
+      size?: number;
+    } = {},
+  ) =>
+    jsonRequest<FinanceRecordPage>(
+      "/api/v1/admin/finance/records" +
+        queryString({
+          month: filters.month || undefined,
+          type: filters.type || undefined,
+          category: filters.category || undefined,
+          q: filters.q || undefined,
+          page: filters.page ? String(filters.page) : undefined,
+          size: filters.size ? String(filters.size) : undefined,
+        }),
+    ),
+  create: (body: FinanceRecordInput) =>
+    jsonRequest<FinanceRecordView>("/api/v1/admin/finance/records", "POST", body),
+  update: (id: number, body: FinanceRecordInput) =>
+    jsonRequest<FinanceRecordView>(`/api/v1/admin/finance/records/${id}`, "PUT", body),
+  remove: (id: number) =>
+    jsonRequest<void>(`/api/v1/admin/finance/records/${id}`, "DELETE"),
+  productPresets: () =>
+    jsonRequest<FinanceProductPreset[]>("/api/v1/admin/finance/product-presets"),
 };

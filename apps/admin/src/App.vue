@@ -21,6 +21,8 @@ import {
 } from "@shop/api-client";
 import ProductForm from "./ProductForm.vue";
 import DashboardPanel from "./DashboardPanel.vue";
+import AnalyticsPanel from "./AnalyticsPanel.vue";
+import FinancePanel from "./FinancePanel.vue";
 import ServiceRequestsPanel from "./ServiceRequestsPanel.vue";
 import OrderManagement from "./OrderManagement.vue";
 import PricingPanel from "./PricingPanel.vue";
@@ -62,6 +64,8 @@ const data = ref<Models["Page"]>(),
 const selected = ref<Product>(),
   editing = ref(false);
 const dashboardPanel = ref<{ reload: () => Promise<void> }>();
+const analyticsPanel = ref<{ reload: () => Promise<void> }>();
+const financePanel = ref<{ reload: () => Promise<void> }>();
 const serviceRequestsPanel = ref<{ reload: (n?: number) => Promise<void> }>();
 const pricingPanel = ref<{ reload: () => Promise<void> }>();
 const supportPanel = ref<{ reload: () => Promise<void> }>();
@@ -137,6 +141,8 @@ async function resetDrawerPricing() {
 }
 function onTabChange(name: string | number) {
   if (name === "dashboard") dashboardPanel.value?.reload();
+  if (name === "analytics") analyticsPanel.value?.reload();
+  if (name === "finance") financePanel.value?.reload();
   if (name === "service-requests") serviceRequestsPanel.value?.reload();
   if (name === "supplier") run(loadSupplier);
   if (name === "pricing") pricingPanel.value?.reload();
@@ -292,6 +298,12 @@ async function saveSite() {
           @navigate="(target) => { tab = target; onTabChange(target); }"
           @synced="() => run(refreshCatalogAfterSync)"
         />
+      </el-tab-pane>
+      <el-tab-pane label="流量统计" name="analytics" lazy>
+        <AnalyticsPanel ref="analyticsPanel" @error="handleError" />
+      </el-tab-pane>
+      <el-tab-pane label="财务记账" name="finance" lazy>
+        <FinancePanel ref="financePanel" @error="handleError" />
       </el-tab-pane>
       <el-tab-pane label="定制需求" name="service-requests" lazy>
         <ServiceRequestsPanel ref="serviceRequestsPanel" @error="handleError" />

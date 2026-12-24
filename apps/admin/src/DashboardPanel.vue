@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
-import { api, read, message, type Models } from "@shop/api-client";
+import {
+  analytics,
+  api,
+  read,
+  message,
+  type AnalyticsOverview,
+  type Models,
+} from "@shop/api-client";
 
 const emit = defineEmits<{
   error: [e: unknown];
@@ -13,11 +20,29 @@ const busy = ref(false);
 const syncing = ref(false);
 const testingNotify = ref(false);
 const summary = ref<Models["DashboardSummary"]>();
+const recentAnalytics = ref<AnalyticsOverview>();
+
+const sourceLabels: Record<string, string> = {
+  "hanb1ng.com": "主页导流 (hanb1ng.com)",
+  direct: "直接访问",
+  search: "搜索引擎",
+  social: "社交 / 社区",
+  other: "其他外链",
+};
+
+function money(val: number | null | undefined): string {
+  return `¥${Number(val ?? 0).toFixed(2)}`;
+}
 
 async function reload() {
   busy.value = true;
   try {
-    summary.value = await read(api.GET("/api/v1/admin/dashboard"));
+    const [dash, an] = await Promise.all([
+      read(api.GET("/api/v1/admin/dashboard")) as Promise<Models["DashboardSummary"]>,
+      analytics.overview(7).catch(() => undefined),
+    ]);
+    summary.value = dash;
+    recentAnalytics.value = an;
   } catch (e) {
     emit("error", e);
   } finally {
@@ -73,10 +98,28 @@ defineExpose({ reload });
       <el-button :loading="testingNotify" @click="sendTestNotify">
         发送测试通知
       </el-button>
+      <el-button @click="emit('navigate', 'analytics')">查看完整统计</el-button>
+      <el-button @click="emit('navigate', 'finance')">财务记账</el-button>
     </div>
 
     <template v-if="summary">
       <div class="stat-grid">
+        <div class="stat-card clickable" @click="emit('navigate', 'analytics')">
+          <span class="stat-label">今日流量（PV / UV）</span>
+          <strong class="stat-num">
+            {{ summary.todayPv }} <span class="slash">/</span> {{ summary.todayUv }}
+          </strong>
+          <span class="stat-sub">零 Cookie 统计 · 点击看近 7/30 天趋势</span>
+        </div>
+        <div class="stat-card clickable" @click="emit('navigate', 'finance')">
+          <span class="stat-label">本月实收 / 净毛利</span>
+          <strong class="stat-num pos">
+            {{ money(summary.monthNetProfit) }}
+          </strong>
+          <span class="stat-sub">
+            本月营收 {{ money(summary.monthRevenue) }} · 点击记一笔 / 看月报
+          </span>
+        </div>
         <div class="stat-card clickable" @click="emit('navigate', 'support')">
           <span class="stat-label">待处理工单</span>
           <strong class="stat-num" :class="{ warn: summary.pendingTickets > 0 }">
@@ -134,6 +177,50 @@ defineExpose({ reload });
           }}
         </el-tag>
       </div>
+
+      <section v-if="recentAnalytics" class="inversion-box">
+        <div class="inversion-head">
+          <h3>近 7 天来源与热门商品 Top 5</h3>
+          <div class="quick-links">
+            <el-button link type="primary" @click="emit('navigate', 'analytics')">
+              查看完整统计 →
+            </el-button>
+            <el-button link type="primary" @click="emit('navigate', 'finance')">
+              财务记账 →
+            </el-button>
+          </div>
+        </div>
+        <div class="mini-analytics">
+          <div class="mini-sources">
+            <div class="mini-title">来源分布（总 PV {{ recentAnalytics.totalPv }}）</div>
+            <div v-if="recentAnalytics.sources.length" class="mini-source-list">
+              <div
+                v-for="s in recentAnalytics.sources"
+                :key="s.source"
+                class="mini-source-row"
+              >
+                <span>{{ sourceLabels[s.source] || s.source }}</span>
+                <span>PV {{ s.pv }} ({{ Number(s.ratio).toFixed(1) }}%)</span>
+              </div>
+            </div>
+            <p v-else class="muted-tip">近 7 天暂无访问来源数据</p>
+          </div>
+          <div class="mini-products">
+            <div class="mini-title">热门商品 Top 5</div>
+            <el-table
+              v-if="recentAnalytics.topProducts.length"
+              :data="recentAnalytics.topProducts.slice(0, 5)"
+              size="small"
+              row-key="productSlug"
+            >
+              <el-table-column prop="productTitle" label="商品" min-width="150" />
+              <el-table-column prop="views" label="浏览" width="68" align="right" />
+              <el-table-column prop="inquiryClicks" label="咨询" width="68" align="right" />
+            </el-table>
+            <p v-else class="muted-tip">近 7 天暂无商品浏览记录</p>
+          </div>
+        </div>
+      </section>
 
       <section class="inversion-box">
         <div class="inversion-head">
@@ -212,12 +299,20 @@ defineExpose({ reload });
   color: #606266;
 }
 .stat-num {
-  font-size: 28px;
+  font-size: 26px;
   line-height: 1.1;
   color: #303133;
 }
+.stat-num .slash {
+  font-weight: 400;
+  color: #c0c4cc;
+  font-size: 20px;
+}
 .stat-num.warn {
   color: #e6a23c;
+}
+.stat-num.pos {
+  color: #2f9e44;
 }
 .stat-sub {
   font-size: 12px;
@@ -243,6 +338,38 @@ defineExpose({ reload });
 .inversion-head h3 {
   margin: 0;
   font-size: 15px;
+}
+.quick-links {
+  display: flex;
+  gap: 10px;
+}
+.mini-analytics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+.mini-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #606266;
+  margin-bottom: 8px;
+}
+.mini-source-list {
+  display: grid;
+  gap: 8px;
+}
+.mini-source-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fafafa;
+  font-size: 13px;
+}
+.muted-tip {
+  margin: 0;
+  font-size: 13px;
+  color: #909399;
 }
 .healthy-tip {
   margin: 0;
