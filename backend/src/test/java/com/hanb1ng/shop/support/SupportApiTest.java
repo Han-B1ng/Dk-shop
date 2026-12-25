@@ -17,6 +17,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(
@@ -153,6 +154,46 @@ class SupportApiTest {
   }
 
   @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void guestCanStreamMessagesViaSse() throws Exception {
+    var guestHttpSession = new MockHttpSession();
+    var created = http
+      .perform(write(post(BASE + "/sessions"), guestHttpSession, """
+        {"sourcePath":"/products"}
+        """))
+      .andExpect(status().isCreated())
+      .andReturn();
+    JsonNode sessionJson = json.readTree(created.getResponse().getContentAsByteArray());
+    String sessionNo = sessionJson.get("sessionNo").asText();
+    String guestToken = sessionJson.get("guestToken").asText();
+    try {
+      var mvcResult = http
+        .perform(
+          write(
+            post(BASE + "/sessions/" + sessionNo + "/messages/stream").header(GUEST_HEADER, guestToken),
+            guestHttpSession,
+            """
+            {"content":"转人工怎么付款"}
+            """
+          )
+        )
+        .andExpect(request().asyncStarted())
+        .andReturn();
+
+      var sseResult = http
+        .perform(asyncDispatch(mvcResult))
+        .andExpect(status().isOk())
+        .andReturn();
+      String sseBody = sseResult.getResponse().getContentAsString();
+      assertThat(sseBody).contains("event:start");
+      assertThat(sseBody).contains("event:delta");
+      assertThat(sseBody).contains("event:done");
+    } finally {
+      db.update("delete from support_sessions where session_no = ?::uuid", sessionNo);
+    }
+  }
+
+  @Test
   void userCanClaimSessionAndManageOwnTicketsWithStrictIsolation() throws Exception {
     // 1. Guest starts a session
     var guestHttpSession = new MockHttpSession();
@@ -271,5 +312,13 @@ class SupportApiTest {
       .andReturn();
     long kbId = json.readTree(kbRes.getResponse().getContentAsByteArray()).get("id").asLong();
     http.perform(write(delete(ADMIN + "/kb/" + kbId), admin, "")).andExpect(status().isNoContent());
+
+    // 6. Admin analytics endpoint
+    http.perform(get(ADMIN + "/analytics?days=7").session(alice)).andExpect(status().isForbidden());
+    http
+      .perform(get(ADMIN + "/analytics?days=7").session(admin))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.days").value(7))
+      .andExpect(jsonPath("$.totalSessions").isNumber());
   }
 }

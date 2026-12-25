@@ -170,7 +170,11 @@ onMounted(async () => {
 
 watch(() => route.query, syncFromQuery);
 watch(
-  () => supportStore.activeSession?.messages.length,
+  () => [
+    supportStore.activeSession?.messages.length,
+    supportStore.streamingText.length,
+    supportStore.streamingSteps.length,
+  ],
   () => scrollToBottom(),
 );
 </script>
@@ -294,7 +298,20 @@ watch(
               <span class="support-msg-time">{{ syncTime(msg.createdAt) }}</span>
             </div>
             <div v-if="supportStore.sending" class="support-msg is-assistant">
-              <div class="support-bubble">正在检索商品与知识库并整理回复…</div>
+              <div v-if="supportStore.streamingSteps.length" class="support-progress-steps">
+                <span
+                  v-for="(s, idx) in supportStore.streamingSteps"
+                  :key="`${s.step}-${idx}`"
+                  class="support-step"
+                  :class="{ 'is-done': s.done }"
+                >
+                  <span class="support-step-icon">{{ s.done ? "✓" : "⟳" }}</span>
+                  <span>{{ s.label }}</span>
+                </span>
+              </div>
+              <div v-if="supportStore.streamingText" class="support-bubble is-streaming">
+                {{ supportStore.streamingText }}
+              </div>
             </div>
           </template>
         </div>
@@ -308,9 +325,18 @@ watch(
             :disabled="supportStore.sending"
           />
           <button
+            v-if="supportStore.sending"
+            type="button"
+            class="support-ghost-btn"
+            @click="supportStore.stopGenerating()"
+          >
+            停止
+          </button>
+          <button
+            v-else
             type="submit"
             class="support-primary-btn"
-            :disabled="supportStore.sending || !chatInput.trim()"
+            :disabled="!chatInput.trim()"
           >
             发送
           </button>

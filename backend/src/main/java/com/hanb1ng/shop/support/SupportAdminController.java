@@ -71,4 +71,9 @@ public class SupportAdminController {
   public void deleteKb(@PathVariable long id) {
     support.deleteKb(id);
   }
+
+  @GetMapping("/analytics")
+  public SupportAnalyticsSummary analytics(@RequestParam(defaultValue = "7") int days) {
+    return support.adminAnalytics(days);
+  }
 }

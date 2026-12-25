@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
   support,
+  type SupportAnalyticsSummary,
   type SupportKbArticle,
   type SupportKbArticleInput,
   type SupportKbCategory,
@@ -15,8 +16,22 @@ import {
 
 const emit = defineEmits<{ (e: "error", err: unknown): void }>();
 
-const section = ref<"tickets" | "kb">("tickets");
+const section = ref<"tickets" | "kb" | "analytics">("tickets");
 const busy = ref(false);
+
+// ---- Analytics ----
+const analyticsDays = ref(7);
+const analytics = ref<SupportAnalyticsSummary | null>(null);
+
+const toolLabels: Record<string, string> = {
+  search_products: "商品搜索",
+  list_catalog_overview: "目录总览",
+  compare_skus: "规格对比",
+  search_kb: "知识库检索",
+  get_my_tickets: "本人工单查询",
+  prepare_request_ticket: "工单草稿整理",
+  handoff_human: "转接人工",
+};
 
 // ---- Tickets ----
 const tickets = ref<SupportTicketSummary[]>([]);
@@ -124,6 +139,10 @@ async function loadKb() {
   kbList.value = await support.adminListKb(kbQuery.value);
 }
 
+async function loadAnalytics() {
+  analytics.value = await support.adminAnalytics(analyticsDays.value);
+}
+
 function openKbDialog(item?: SupportKbArticle) {
   if (item) {
     editingKbId.value = item.id;
@@ -172,7 +191,7 @@ function formatTime(iso: string) {
 
 async function reload() {
   await run(async () => {
-    await Promise.all([loadTickets(), loadKb()]);
+    await Promise.all([loadTickets(), loadKb(), loadAnalytics()]);
   });
 }
 
@@ -186,6 +205,7 @@ onMounted(reload);
       <el-radio-group v-model="section">
         <el-radio-button value="tickets">工单管理 ({{ tickets.length }})</el-radio-button>
         <el-radio-button value="kb">知识库 / FAQ ({{ kbList.length }})</el-radio-button>
+        <el-radio-button value="analytics">客服数据</el-radio-button>
       </el-radio-group>
       <el-button :loading="busy" @click="reload">刷新</el-button>
     </div>
@@ -318,7 +338,7 @@ onMounted(reload);
     </template>
 
     <!-- KB Section -->
-    <template v-else>
+    <template v-else-if="section === 'kb'">
       <form class="row" @submit.prevent="run(loadKb)">
         <el-input v-model="kbQuery" placeholder="搜索知识库标题、关键词或正文" clearable />
         <el-button native-type="submit" :loading="busy">搜索</el-button>
@@ -391,6 +411,88 @@ onMounted(reload);
           </div>
         </form>
       </el-dialog>
+    </template>
+
+    <!-- Analytics Section -->
+    <template v-else>
+      <div class="row">
+        <el-radio-group v-model="analyticsDays" @change="run(loadAnalytics)">
+          <el-radio-button :value="7">近 7 天</el-radio-button>
+          <el-radio-button :value="14">近 14 天</el-radio-button>
+          <el-radio-button :value="30">近 30 天</el-radio-button>
+        </el-radio-group>
+      </div>
+
+      <template v-if="analytics">
+        <div
+          style="
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 12px;
+          "
+        >
+          <el-card shadow="never">
+            <div style="font-size: 12px; color: #909399">咨询会话 / 用户消息</div>
+            <div style="font-size: 22px; font-weight: 700; margin-top: 4px">
+              {{ analytics.totalSessions }} / {{ analytics.userMessages }}
+            </div>
+          </el-card>
+          <el-card shadow="never">
+            <div style="font-size: 12px; color: #909399">转人工次数 / 占比</div>
+            <div style="font-size: 22px; font-weight: 700; margin-top: 4px">
+              {{ analytics.handoffSessions }} ({{ analytics.handoffRate }}%)
+            </div>
+          </el-card>
+          <el-card shadow="never">
+            <div style="font-size: 12px; color: #909399">AI 调用 / 降级次数</div>
+            <div style="font-size: 22px; font-weight: 700; margin-top: 4px">
+              {{ analytics.deepSeekRuns }} / {{ analytics.fallbackRuns }}
+            </div>
+          </el-card>
+          <el-card shadow="never">
+            <div style="font-size: 12px; color: #909399">平均响应耗时</div>
+            <div style="font-size: 22px; font-weight: 700; margin-top: 4px">
+              {{ analytics.avgLatencyMs }} ms
+            </div>
+          </el-card>
+          <el-card shadow="never">
+            <div style="font-size: 12px; color: #909399">累计消耗 Tokens</div>
+            <div style="font-size: 22px; font-weight: 700; margin-top: 4px">
+              {{ analytics.totalTokens.toLocaleString() }}
+            </div>
+            <div style="font-size: 11px; color: #909399; margin-top: 2px">
+              输入 {{ analytics.totalPromptTokens.toLocaleString() }} · 输出 {{ analytics.totalCompletionTokens.toLocaleString() }}
+            </div>
+          </el-card>
+          <el-card shadow="never">
+            <div style="font-size: 12px; color: #909399">待处理工单</div>
+            <div style="font-size: 22px; font-weight: 700; margin-top: 4px">
+              {{ analytics.openTickets }}
+            </div>
+          </el-card>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px">
+          <el-card shadow="never" header="工具调用分布">
+            <el-table :data="analytics.topTools" empty-text="暂无工具调用记录" size="small">
+              <el-table-column label="工具">
+                <template #default="{ row }">{{ toolLabels[row.tool] || row.tool }}</template>
+              </el-table-column>
+              <el-table-column prop="count" label="调用次数" width="95" />
+            </el-table>
+          </el-card>
+
+          <el-card shadow="never" header="近期高频咨询问题">
+            <el-table :data="analytics.recentQueries" empty-text="暂无咨询记录" size="small">
+              <el-table-column prop="query" label="用户提问摘要" min-width="200" show-overflow-tooltip />
+              <el-table-column prop="count" label="次数" width="70" />
+              <el-table-column label="最近提问" width="155">
+                <template #default="{ row }">{{ formatTime(row.lastAskedAt) }}</template>
+              </el-table-column>
+            </el-table>
+          </el-card>
+        </div>
+      </template>
     </template>
   </div>
 </template>

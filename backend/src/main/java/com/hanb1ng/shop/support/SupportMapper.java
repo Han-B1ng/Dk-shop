@@ -78,6 +78,21 @@ interface SupportMapper {
     Instant updatedAt
   ) {}
 
+  record AgentRunRow(
+    long id,
+    String aiMode,
+    String model,
+    int rounds,
+    int promptTokens,
+    int completionTokens,
+    int totalTokens,
+    int latencyMs,
+    String toolsUsed,
+    String fallbackReason,
+    String userQueryPreview,
+    Instant createdAt
+  ) {}
+
   @Select("select id from users where username = lower(#{username})")
   Long findUserId(String username);
 
@@ -307,4 +322,66 @@ interface SupportMapper {
     order by id asc
     """)
   List<TicketReply> listReplies(long ticketId);
+
+  // ---- Agent Metrics & Analytics ----
+
+  @Insert("""
+    insert into support_agent_runs(
+      session_id, message_id, ai_mode, model, rounds,
+      prompt_tokens, completion_tokens, total_tokens,
+      latency_ms, tools_used, fallback_reason, user_query_preview
+    )
+    values(
+      #{sessionId}, #{messageId}, #{aiMode}, #{model}, #{rounds},
+      #{promptTokens}, #{completionTokens}, #{totalTokens},
+      #{latencyMs}, #{toolsUsed}, #{fallbackReason}, #{userQueryPreview}
+    )
+    """)
+  void insertAgentRun(
+    long sessionId,
+    Long messageId,
+    String aiMode,
+    String model,
+    int rounds,
+    int promptTokens,
+    int completionTokens,
+    int totalTokens,
+    int latencyMs,
+    String toolsUsed,
+    String fallbackReason,
+    String userQueryPreview
+  );
+
+  @Select("""
+    select count(*) from support_sessions
+    where created_at >= CURRENT_TIMESTAMP - (#{days} * interval '1 day')
+    """)
+  long countSessionsSince(int days);
+
+  @Select("""
+    select count(*) from support_sessions
+    where handoff_requested = true
+      and updated_at >= CURRENT_TIMESTAMP - (#{days} * interval '1 day')
+    """)
+  long countHandoffSessionsSince(int days);
+
+  @Select("""
+    select count(*) from support_messages
+    where role = 'USER'
+      and created_at >= CURRENT_TIMESTAMP - (#{days} * interval '1 day')
+    """)
+  long countUserMessagesSince(int days);
+
+  @Select("select count(*) from support_tickets where status in ('OPEN', 'IN_PROGRESS', 'WAITING_USER')")
+  long countOpenTickets();
+
+  @Select("""
+    select id, ai_mode, model, rounds, prompt_tokens, completion_tokens, total_tokens,
+      latency_ms, tools_used, fallback_reason, user_query_preview, created_at
+    from support_agent_runs
+    where created_at >= CURRENT_TIMESTAMP - (#{days} * interval '1 day')
+    order by id desc
+    limit 2000
+    """)
+  List<AgentRunRow> listAgentRunsSince(int days);
 }

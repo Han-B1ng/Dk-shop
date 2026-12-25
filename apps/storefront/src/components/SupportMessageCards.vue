@@ -124,7 +124,9 @@ function telegramLink(base: string, text: string) {
               </RouterLink>
             </td>
             <td>{{ row.skuName }}</td>
-            <td class="support-card-price">¥{{ Number(row.price).toFixed(2) }}</td>
+            <td class="support-card-price">
+              {{ row.price != null ? `¥${Number(row.price).toFixed(2)}` : "按需求报价" }}
+            </td>
           </tr>
         </tbody>
       </table>

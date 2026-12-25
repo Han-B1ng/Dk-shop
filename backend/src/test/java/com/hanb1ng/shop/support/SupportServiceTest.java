@@ -90,9 +90,114 @@ class SupportServiceTest {
     assertThat(reply.metadata().comparisons().getFirst().price()).isEqualByComparingTo("148.00");
     assertThat(reply.metadata().ticketDraft()).isNotNull();
     assertThat(reply.metadata().ticketDraft().requiresLogin()).isTrue();
+    assertThat(reply.metadata().ticketDraft().createdTicketNo()).isNull();
     assertThat(reply.metadata().ticketDraft().ticketType()).isEqualTo(TicketType.TOPUP_REQUEST);
     assertThat(reply.metadata().handoff()).isNotNull();
     assertThat(reply.metadata().handoff().telegram()).isEqualTo("https://t.me/HAN_B1NG");
+    assertThat(reply.metrics()).isNotNull();
+    assertThat(reply.metrics().aiMode()).isEqualTo("LOCAL");
+  }
+
+  @Test
+  void searchToolsReportUnmatchedHonestlyAndSupportTokenizedKbAndUserTicketIsolation() {
+    when(catalog.searchPublished(anyString(), anyInt())).thenReturn(List.of());
+    when(catalog.categories()).thenReturn(List.of());
+
+    var productResult = tools.searchProducts("不存在的商品xyz", 4);
+    assertThat(productResult.matched()).isFalse();
+    assertThat(productResult.products()).isEmpty();
+
+    var customProduct = new ProductView(
+      2L,
+      1L,
+      "custom-agent",
+      "私有 Agent 定制开发",
+      "按需定制",
+      null,
+      null,
+      "沟通排期",
+      "说明",
+      Source.SELF,
+      Pricing.CUSTOM,
+      Delivery.MANUAL,
+      Status.PUBLISHED,
+      List.of(),
+      List.of(),
+      false,
+      true,
+      List.of(),
+      List.of(),
+      Instant.now(),
+      true,
+      null,
+      10,
+      FulfillmentTag.CUSTOM,
+      null,
+      null,
+      null,
+      false,
+      1,
+      null,
+      null,
+      List.of(),
+      List.of()
+    );
+    when(catalog.findPublishedBySlug("custom-agent")).thenReturn(customProduct);
+    var cmp = tools.compareSkus(List.of("custom-agent"), "");
+    assertThat(cmp.matched()).isTrue();
+    assertThat(cmp.rows()).hasSize(1);
+    assertThat(cmp.rows().getFirst().price()).isNull();
+
+    var kb1 = new KbArticle(
+      1L,
+      "purchase-guide",
+      "如何购买商品与私信付款",
+      KbCategory.PURCHASE,
+      "购买,付款,微信,Telegram",
+      "私信店主确认后付款",
+      true,
+      10,
+      Instant.now(),
+      Instant.now()
+    );
+    when(db.listKb(true, "")).thenReturn(List.of(kb1));
+    var kbMatch = tools.searchKb("微信 怎么付款");
+    assertThat(kbMatch.matched()).isTrue();
+    assertThat(kbMatch.articles()).hasSize(1);
+
+    var kbMiss = tools.searchKb("完全无关的火星词");
+    assertThat(kbMiss.matched()).isFalse();
+    assertThat(kbMiss.articles()).isEmpty();
+    assertThat(kbMiss.availableTitles()).containsExactly("如何购买商品与私信付款");
+
+    var aliceTicket = new SupportMapper.TicketRow(
+      100L,
+      "RQ-20261225-ABC123",
+      1L,
+      "alice",
+      null,
+      null,
+      TicketType.TOPUP_REQUEST,
+      TicketStatus.IN_PROGRESS,
+      TicketPriority.NORMAL,
+      "代充需求",
+      null,
+      null,
+      null,
+      ContactChannel.TELEGRAM,
+      "@alice",
+      "详情",
+      Instant.now(),
+      Instant.now()
+    );
+    when(db.findTicket("RQ-20261225-ABC123")).thenReturn(aliceTicket);
+    when(db.listReplies(100L)).thenReturn(List.of());
+
+    var aliceLookup = tools.lookupUserTickets(1L, "RQ-20261225-ABC123");
+    assertThat(aliceLookup.get("found")).isEqualTo(true);
+
+    var bobLookup = tools.lookupUserTickets(2L, "RQ-20261225-ABC123");
+    assertThat(bobLookup.get("found")).isEqualTo(false);
   }
 
   @Test

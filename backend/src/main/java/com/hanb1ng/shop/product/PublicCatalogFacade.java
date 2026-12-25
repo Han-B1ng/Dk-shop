@@ -30,6 +30,11 @@ public class PublicCatalogFacade {
     return catalog.list(false, "", false, "", q, null, null, false, false, true, Sort.priority, 1, safeLimit).items();
   }
 
+  public List<ProductView> listPublishedOverview(int limit) {
+    int safeLimit = Math.max(1, Math.min(limit, 50));
+    return catalog.list(false, "", false, "", "", null, null, false, false, true, Sort.priority, 1, safeLimit).items();
+  }
+
   public ProductView findPublishedBySlug(String slug) {
     if (slug == null || slug.isBlank()) return null;
     try {

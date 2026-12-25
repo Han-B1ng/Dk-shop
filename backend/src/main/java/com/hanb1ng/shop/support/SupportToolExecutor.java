@@ -1,5 +1,6 @@
 package com.hanb1ng.shop.support;
 
+import static com.hanb1ng.shop.support.SupportMapper.*;
 import static com.hanb1ng.shop.support.SupportModels.*;
 
 import com.hanb1ng.shop.product.Models.ProductView;
@@ -8,19 +9,42 @@ import com.hanb1ng.shop.product.ProductTaxonomyClassifier;
 import com.hanb1ng.shop.product.PublicCatalogFacade;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
- * Controlled tool layer for the M5 Support Agent.
- * Strictly delegates to application-layer read-only facades and never exposes drafts,
- * supplier costs, secrets, or cross-user records.
+ * Controlled tool layer for the Support Agent.
+ * Strictly delegates to application-layer read-only facades and user-scoped queries;
+ * never exposes drafts, supplier costs, secrets, or cross-user records.
  */
 @Component
 class SupportToolExecutor {
+
+  record ProductSearchResult(
+    boolean matched,
+    String query,
+    List<ProductCard> products,
+    List<String> availableCategories
+  ) {}
+
+  record CatalogOverviewItem(
+    String slug,
+    String title,
+    String pricingType,
+    BigDecimal minPrice,
+    String deliveryType
+  ) {}
+
+  record SkuCompareResult(boolean matched, List<SkuCompareRow> rows) {}
+
+  record KbSearchResult(boolean matched, List<KbArticle> articles, List<String> availableTitles) {}
 
   private final PublicCatalogFacade catalog;
   private final SupportMapper db;
@@ -30,17 +54,55 @@ class SupportToolExecutor {
     this.db = db;
   }
 
-  List<ProductCard> searchProducts(String query, int limit) {
+  ProductSearchResult searchProducts(String query, int limit) {
     int safeLimit = Math.max(1, Math.min(limit <= 0 ? 5 : limit, 6));
-    List<ProductView> items = catalog.searchPublished(query == null ? "" : query.trim(), safeLimit);
-    if (items.isEmpty() && query != null && !query.isBlank()) {
-      // Fallback: return top published items so user can see what is available
-      items = catalog.searchPublished("", Math.min(4, safeLimit));
+    String trimmed = query == null ? "" : query.trim();
+
+    if (trimmed.isEmpty()) {
+      List<ProductCard> items = catalog.searchPublished("", safeLimit).stream().map(this::toProductCard).toList();
+      return new ProductSearchResult(!items.isEmpty(), "", items, availableCategoryNames());
     }
-    return items.stream().map(this::toProductCard).toList();
+
+    List<ProductView> items = new ArrayList<>(catalog.searchPublished(trimmed, safeLimit));
+    if (items.isEmpty()) {
+      List<String> tokens = tokenize(trimmed);
+      if (tokens.size() > 1) {
+        Set<String> seen = new LinkedHashSet<>();
+        for (String token : tokens) {
+          if (items.size() >= safeLimit) break;
+          for (ProductView candidate : catalog.searchPublished(token, safeLimit)) {
+            if (seen.add(candidate.slug())) {
+              items.add(candidate);
+              if (items.size() >= safeLimit) break;
+            }
+          }
+        }
+      }
+    }
+
+    List<ProductCard> cards = items.stream().map(this::toProductCard).toList();
+    return new ProductSearchResult(!cards.isEmpty(), trimmed, cards, availableCategoryNames());
   }
 
-  List<SkuCompareRow> compareSkus(List<String> slugs, String query) {
+  List<CatalogOverviewItem> listCatalogOverview() {
+    List<ProductView> all = catalog.listPublishedOverview(40);
+    if (all == null) return List.of();
+    return all
+      .stream()
+      .map(p -> {
+        ProductCard card = toProductCard(p);
+        return new CatalogOverviewItem(
+          card.slug(),
+          card.title(),
+          card.pricingType(),
+          card.minPrice(),
+          card.deliveryType()
+        );
+      })
+      .toList();
+  }
+
+  SkuCompareResult compareSkus(List<String> slugs, String query) {
     List<ProductView> targets = new ArrayList<>();
     if (slugs != null) {
       for (String slug : slugs) {
@@ -51,12 +113,25 @@ class SupportToolExecutor {
         }
       }
     }
+    String trimmed = query == null ? "" : query.trim();
     if (targets.isEmpty()) {
-      targets.addAll(catalog.searchPublished(query == null ? "" : query.trim(), 3));
+      targets.addAll(catalog.searchPublished(trimmed, 3));
+    }
+    if (targets.isEmpty() && !trimmed.isEmpty()) {
+      for (String token : tokenize(trimmed)) {
+        if (targets.size() >= 3) break;
+        for (ProductView found : catalog.searchPublished(token, 3)) {
+          if (targets.stream().noneMatch(p -> p.slug().equals(found.slug()))) {
+            targets.add(found);
+            if (targets.size() >= 3) break;
+          }
+        }
+      }
     }
     if (targets.isEmpty()) {
-      targets.addAll(catalog.searchPublished("", 3));
+      return new SkuCompareResult(false, List.of());
     }
+
     List<SkuCompareRow> rows = new ArrayList<>();
     for (ProductView p : targets) {
       String cleanTitle = ProductTaxonomyClassifier.cleanDisplayTitle(p.title());
@@ -65,7 +140,7 @@ class SupportToolExecutor {
           p.slug(),
           cleanTitle,
           p.pricingType().name().equals("CUSTOM") ? "按需求报价" : "标准咨询",
-          BigDecimal.ZERO,
+          null,
           0,
           p.deliveryType().name(),
           p.deliveryNote()
@@ -84,15 +159,111 @@ class SupportToolExecutor {
         }
       }
     }
-    return rows;
+    return new SkuCompareResult(!rows.isEmpty(), rows);
   }
 
-  List<KbArticle> searchKb(String query) {
-    List<KbArticle> matches = db.listKb(true, query == null ? "" : query.trim());
-    if (matches.isEmpty()) {
-      matches = db.listKb(true, "");
+  KbSearchResult searchKb(String query) {
+    List<KbArticle> allPublished = db.listKb(true, "");
+    if (allPublished == null) allPublished = List.of();
+    List<String> availableTitles = allPublished.stream().map(KbArticle::title).limit(12).toList();
+
+    String trimmed = query == null ? "" : query.trim();
+    if (trimmed.isEmpty()) {
+      return new KbSearchResult(!allPublished.isEmpty(), allPublished.stream().limit(4).toList(), availableTitles);
     }
-    return matches.stream().limit(4).toList();
+
+    List<String> tokens = tokenize(trimmed);
+    record ScoredArticle(KbArticle article, int score) {}
+    List<ScoredArticle> scored = new ArrayList<>();
+
+    for (KbArticle a : allPublished) {
+      String title = safeLower(a.title());
+      String keywords = safeLower(a.keywords());
+      String content = safeLower(a.content());
+      String fullLower = trimmed.toLowerCase(Locale.ROOT);
+      int score = 0;
+      if (title.contains(fullLower)) score += 6;
+      if (keywords.contains(fullLower)) score += 5;
+      if (content.contains(fullLower)) score += 2;
+      for (String token : tokens) {
+        String t = token.toLowerCase(Locale.ROOT);
+        if (title.contains(t)) score += 3;
+        if (keywords.contains(t)) score += 3;
+        if (content.contains(t)) score += 1;
+      }
+      if (score > 0) {
+        scored.add(new ScoredArticle(a, score));
+      }
+    }
+
+    List<KbArticle> matches = scored
+      .stream()
+      .sorted(Comparator.comparingInt(ScoredArticle::score).reversed())
+      .limit(4)
+      .map(ScoredArticle::article)
+      .toList();
+
+    return new KbSearchResult(!matches.isEmpty(), matches, availableTitles);
+  }
+
+  Map<String, Object> lookupUserTickets(Long userId, String ticketNo) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    if (userId == null) {
+      out.put("loggedIn", false);
+      out.put("message", "游客未登录，无法查询个人工单进度，请提示用户先登录账号。");
+      return out;
+    }
+    out.put("loggedIn", true);
+
+    if (ticketNo != null && !ticketNo.isBlank()) {
+      TicketRow row = db.findTicket(ticketNo.trim());
+      if (row == null || row.userId() != userId.longValue()) {
+        out.put("found", false);
+        out.put("message", "未找到属于当前账号的工单 " + ticketNo.trim());
+        return out;
+      }
+      List<TicketReply> replies = db.listReplies(row.id());
+      List<Map<String, Object>> recentReplies = replies
+        .stream()
+        .skip(Math.max(0, replies.size() - 3))
+        .map(r -> {
+          Map<String, Object> rm = new LinkedHashMap<>();
+          rm.put("authorRole", r.authorRole().name());
+          rm.put("content", trimMax(r.content(), 300));
+          rm.put("createdAt", r.createdAt().toString());
+          return rm;
+        })
+        .toList();
+      out.put("found", true);
+      out.put("ticket", Map.of(
+        "ticketNo", row.ticketNo(),
+        "ticketType", row.ticketType().name(),
+        "status", row.status().name(),
+        "subject", row.subject(),
+        "updatedAt", row.updatedAt().toString(),
+        "recentReplies", recentReplies
+      ));
+      return out;
+    }
+
+    List<TicketSummaryRow> list = db.listTickets(userId, null, null, "");
+    List<Map<String, Object>> items = list
+      .stream()
+      .limit(5)
+      .map(t -> {
+        Map<String, Object> tm = new LinkedHashMap<>();
+        tm.put("ticketNo", t.ticketNo());
+        tm.put("ticketType", t.ticketType().name());
+        tm.put("status", t.status().name());
+        tm.put("subject", t.subject());
+        tm.put("replyCount", t.replyCount());
+        tm.put("updatedAt", t.updatedAt().toString());
+        return tm;
+      })
+      .toList();
+    out.put("count", items.size());
+    out.put("tickets", items);
+    return out;
   }
 
   TicketDraftCard prepareTicketDraft(
@@ -155,11 +326,40 @@ class SupportToolExecutor {
     return catalog.findPublishedBySlug(slug);
   }
 
-  Map<String, Object> summarizeProductsForLlm(List<ProductCard> cards) {
+  Map<String, Object> summarizeProductsForLlm(ProductSearchResult result) {
     Map<String, Object> map = new LinkedHashMap<>();
-    map.put("count", cards.size());
-    map.put("products", cards);
+    map.put("matched", result.matched());
+    map.put("query", result.query());
+    map.put("count", result.products().size());
+    map.put("products", result.products());
+    if (!result.matched()) {
+      map.put("availableCategories", result.availableCategories());
+      map.put("hint", "未找到直接匹配该关键词的上架商品。你可以调用 list_catalog_overview 查看全部上架商品目录，或诚实告知用户暂无对应商品并询问需求。");
+    }
     return map;
+  }
+
+  private List<String> availableCategoryNames() {
+    var categories = catalog.categories();
+    if (categories == null) return List.of();
+    return categories.stream().map(c -> c.name()).limit(10).toList();
+  }
+
+  static List<String> tokenize(String raw) {
+    if (raw == null || raw.isBlank()) return List.of();
+    String[] parts = raw.split("[\\s,，、。？！?!;/|·\\-+]+");
+    List<String> tokens = new ArrayList<>();
+    for (String p : parts) {
+      String t = p.trim();
+      if (t.length() >= 2) {
+        tokens.add(t);
+      }
+    }
+    return tokens.isEmpty() ? List.of(raw.trim()) : tokens;
+  }
+
+  private String safeLower(String s) {
+    return s == null ? "" : s.toLowerCase(Locale.ROOT);
   }
 
   private ProductCard toProductCard(ProductView p) {

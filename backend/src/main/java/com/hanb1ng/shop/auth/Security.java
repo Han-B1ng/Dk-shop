@@ -1,6 +1,7 @@
 package com.hanb1ng.shop.auth;
 
 import com.hanb1ng.shop.Errors;
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.*;
@@ -53,6 +54,7 @@ class Security {
       .addFilterAfter(activeSessions.validationFilter(), SecurityContextHolderFilter.class)
       .requestCache(c -> c.disable())
       .authorizeHttpRequests(a -> {
+        a.dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll();
         if (settings.production()) {
           a.requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").denyAll();
         }
@@ -98,6 +100,7 @@ class Security {
             "/api/v1/service-requests",
             "/api/v1/support/sessions",
             "/api/v1/support/sessions/*/messages",
+            "/api/v1/support/sessions/*/messages/stream",
             "/api/v1/payments/notify/alipay",
             "/api/v1/payments/notify/wechat",
             "/api/v1/analytics/event"

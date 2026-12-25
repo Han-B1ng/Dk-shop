@@ -71,6 +71,9 @@ export const useSupport = defineStore("support", () => {
   const sessions = ref<SupportSessionSummary[]>([]);
   const activeSession = ref<SupportSessionDetail | null>(null);
   const sending = ref(false);
+  const streamingText = ref("");
+  const streamingSteps = ref<{ step: string; label: string; done: boolean }[]>([]);
+  let activeAbort: AbortController | null = null;
   const loadingSessions = ref(false);
   const loadingSession = ref(false);
 
@@ -176,10 +179,23 @@ export const useSupport = defineStore("support", () => {
     }
   }
 
+  function stopGenerating() {
+    if (activeAbort) {
+      activeAbort.abort();
+      activeAbort = null;
+    }
+  }
+
   async function sendMessage(text: string, sourcePath?: string) {
     const trimmed = text.trim();
     if (!trimmed || sending.value) return;
     sending.value = true;
+    streamingText.value = "";
+    streamingSteps.value = [{ step: "connect", label: "正在连接智能客服…", done: false }];
+
+    const controller = new AbortController();
+    activeAbort = controller;
+
     try {
       const session = await ensureActiveSession(sourcePath);
       if (!session) return;
@@ -199,35 +215,86 @@ export const useSupport = defineStore("support", () => {
       };
       session.messages = [...session.messages, optimistic];
 
-      const result = await support.sendMessage(
+      const result = await support.sendMessageStream(
         session.sessionNo,
         { content: trimmed, sourcePath },
         shop.user.username ? null : guestToken.value || null,
+        {
+          signal: controller.signal,
+          onStart(userMsg) {
+            if (!activeSession.value || activeSession.value.sessionNo !== session.sessionNo) return;
+            activeSession.value.messages = activeSession.value.messages.map((m) =>
+              m.id === optimistic.id ? userMsg : m,
+            );
+          },
+          onStatus(step, label) {
+            const steps = streamingSteps.value.map((s) => ({ ...s, done: true }));
+            const existingIdx = steps.findIndex((s) => s.step === step && s.label === label);
+            if (existingIdx >= 0) {
+              steps[existingIdx] = { step, label, done: false };
+            } else {
+              steps.push({ step, label, done: false });
+            }
+            streamingSteps.value = steps;
+          },
+          onDelta(chunk) {
+            if (streamingSteps.value.some((s) => !s.done)) {
+              streamingSteps.value = streamingSteps.value.map((s) => ({ ...s, done: true }));
+            }
+            streamingText.value += chunk;
+          },
+        },
       );
 
-      session.title = result.session.title;
-      session.handoffRequested = result.session.handoffRequested;
-      session.updatedAt = result.session.updatedAt;
-      session.messages = [
-        ...session.messages.filter((m) => m.id !== optimistic.id),
-        result.userMessage,
-        result.assistantMessage,
-      ];
-
-      const idx = sessions.value.findIndex(
-        (s) => s.sessionNo === result.session.sessionNo,
-      );
-      if (idx >= 0) sessions.value.splice(idx, 1, result.session);
-      else sessions.value.unshift(result.session);
-    } catch (e) {
-      if (activeSession.value) {
-        activeSession.value.messages = activeSession.value.messages.filter(
-          (m) => m.id > 0,
+      if (result) {
+        session.title = result.session.title;
+        session.handoffRequested = result.session.handoffRequested;
+        session.updatedAt = result.session.updatedAt;
+        const filtered = session.messages.filter(
+          (m) => m.id !== optimistic.id && m.id !== result.userMessage.id,
         );
+        session.messages = [...filtered, result.userMessage, result.assistantMessage];
+
+        const idx = sessions.value.findIndex(
+          (s) => s.sessionNo === result.session.sessionNo,
+        );
+        if (idx >= 0) sessions.value.splice(idx, 1, result.session);
+        else sessions.value.unshift(result.session);
       }
-      shop.notify(message(e));
+    } catch (e) {
+      const isAbort = e instanceof DOMException && e.name === "AbortError";
+      if (isAbort) {
+        if (activeSession.value && streamingText.value.trim()) {
+          activeSession.value.messages = [
+            ...activeSession.value.messages,
+            {
+              id: -Date.now() - 1,
+              role: "ASSISTANT",
+              content: `${streamingText.value.trim()}\n\n（已停止生成）`,
+              metadata: {
+                products: [],
+                comparisons: [],
+                ticketDraft: null,
+                handoff: null,
+                toolsUsed: [],
+              },
+              createdAt: new Date().toISOString(),
+            },
+          ];
+        }
+      } else {
+        if (activeSession.value) {
+          activeSession.value.messages = activeSession.value.messages.filter(
+            (m) => m.id > 0,
+          );
+        }
+        shop.notify(message(e));
+      }
     } finally {
+      if (activeAbort === controller) activeAbort = null;
       sending.value = false;
+      streamingText.value = "";
+      streamingSteps.value = [];
     }
   }
 
@@ -344,6 +411,8 @@ export const useSupport = defineStore("support", () => {
     sessions,
     activeSession,
     sending,
+    streamingText,
+    streamingSteps,
     loadingSessions,
     loadingSession,
     tickets,
@@ -361,6 +430,7 @@ export const useSupport = defineStore("support", () => {
     ensureActiveSession,
     claimGuestSessionIfNeeded,
     sendMessage,
+    stopGenerating,
     openDrawer,
     closeDrawer,
     loadKb,

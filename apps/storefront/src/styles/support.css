@@ -609,3 +609,47 @@
   color: var(--muted);
   white-space: pre-wrap;
 }
+
+/* ---- SSE Streaming & Tool Progress Steps ---- */
+.support-progress-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--glass);
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.support-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.support-step.is-done {
+  color: var(--status-instant);
+}
+
+.support-step-icon {
+  display: inline-block;
+  width: 14px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.support-bubble.is-streaming::after {
+  content: "▍";
+  display: inline-block;
+  margin-left: 2px;
+  opacity: 0.7;
+  animation: support-blink 1s steps(1) infinite;
+}
+
+@keyframes support-blink {
+  50% {
+    opacity: 0;
+  }
+}

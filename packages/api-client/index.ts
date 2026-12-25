@@ -304,7 +304,7 @@ export interface SupportSkuCompareRow {
   productSlug: string;
   productTitle: string;
   skuName: string;
-  price: number;
+  price: number | null;
   stock: number;
   deliveryType: string;
   deliveryNote: string | null;
@@ -450,6 +450,44 @@ export interface SupportCreateTicketInput {
   sessionNo?: string | null;
 }
 
+export interface SupportToolUsageStat {
+  tool: string;
+  count: number;
+}
+
+export interface SupportTopQueryStat {
+  query: string;
+  count: number;
+  lastAskedAt: string;
+}
+
+export interface SupportAnalyticsSummary {
+  days: number;
+  totalSessions: number;
+  handoffSessions: number;
+  handoffRate: number;
+  userMessages: number;
+  openTickets: number;
+  totalRuns: number;
+  deepSeekRuns: number;
+  fallbackRuns: number;
+  avgLatencyMs: number;
+  totalPromptTokens: number;
+  totalCompletionTokens: number;
+  totalTokens: number;
+  topTools: SupportToolUsageStat[];
+  recentQueries: SupportTopQueryStat[];
+}
+
+export interface SupportStreamHandlers {
+  signal?: AbortSignal;
+  onStart?: (userMessage: SupportMessage) => void;
+  onStatus?: (step: string, label: string) => void;
+  onDelta?: (text: string) => void;
+  onDone?: (result: SupportSendMessageResult) => void;
+  onError?: (message: string) => void;
+}
+
 async function supportFetch<T>(
   path: string,
   options: {
@@ -528,6 +566,107 @@ export const support = {
       `/api/v1/support/sessions/${encodeURIComponent(sessionNo)}/messages`,
       { method: "POST", body, guestToken },
     ),
+  sendMessageStream: async (
+    sessionNo: string,
+    body: { content: string; sourcePath?: string },
+    guestToken: string | null | undefined,
+    handlers: SupportStreamHandlers,
+  ): Promise<SupportSendMessageResult | null> => {
+    const token = await read(api.GET("/api/v1/auth/csrf"));
+    if (!token.token) throw Error("无法取得会话令牌");
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      "X-CSRF-TOKEN": token.token,
+    };
+    if (guestToken) {
+      headers["X-Support-Guest-Token"] = guestToken;
+    }
+
+    const response = await fetch(
+      `/api/v1/support/sessions/${encodeURIComponent(sessionNo)}/messages/stream`,
+      {
+        method: "POST",
+        credentials: "same-origin",
+        headers,
+        body: JSON.stringify(body),
+        signal: handlers.signal,
+      },
+    );
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      throw new ApiError(
+        response.status,
+        problem?.message || "服务暂不可用，请稍后重试",
+      );
+    }
+    if (!response.body) {
+      throw new ApiError(500, "浏览器不支持流式响应");
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalResult: SupportSendMessageResult | null = null;
+    let streamError: string | null = null;
+
+    const dispatchBlock = (block: string) => {
+      let eventName = "message";
+      const dataLines: string[] = [];
+      for (const rawLine of block.split(/\r?\n/)) {
+        if (rawLine.startsWith("event:")) {
+          eventName = rawLine.slice(6).trim();
+        } else if (rawLine.startsWith("data:")) {
+          dataLines.push(rawLine.slice(5).trim());
+        }
+      }
+      if (!dataLines.length) return;
+      const rawData = dataLines.join("\n");
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawData);
+      } catch {
+        return;
+      }
+      if (eventName === "start") {
+        const payload = parsed as { userMessage?: SupportMessage };
+        if (payload.userMessage) handlers.onStart?.(payload.userMessage);
+      } else if (eventName === "status") {
+        const payload = parsed as { step?: string; label?: string };
+        if (payload.label) handlers.onStatus?.(payload.step || "step", payload.label);
+      } else if (eventName === "delta") {
+        const payload = parsed as { text?: string };
+        if (payload.text) handlers.onDelta?.(payload.text);
+      } else if (eventName === "done") {
+        finalResult = parsed as SupportSendMessageResult;
+        handlers.onDone?.(finalResult);
+      } else if (eventName === "error") {
+        const payload = parsed as { message?: string };
+        streamError = payload.message || "客服响应异常，请稍后重试";
+        handlers.onError?.(streamError);
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx = buffer.indexOf("\n\n");
+      while (idx >= 0) {
+        const block = buffer.slice(0, idx).trim();
+        buffer = buffer.slice(idx + 2);
+        if (block) dispatchBlock(block);
+        idx = buffer.indexOf("\n\n");
+      }
+    }
+    const tail = buffer.trim();
+    if (tail) dispatchBlock(tail);
+
+    if (streamError && !finalResult) {
+      throw new ApiError(500, streamError);
+    }
+    return finalResult;
+  },
   claimSession: (sessionNo: string, guestToken: string) =>
     supportFetch<SupportSessionSummary>(
       `/api/v1/support/sessions/${encodeURIComponent(sessionNo)}/claim`,
@@ -610,6 +749,10 @@ export const support = {
     supportFetch<void>(`/api/v1/admin/support/kb/${id}`, {
       method: "DELETE",
     }),
+  adminAnalytics: (days = 7) =>
+    supportFetch<SupportAnalyticsSummary>(
+      `/api/v1/admin/support/analytics?days=${encodeURIComponent(String(days))}`,
+    ),
 };
 
 // ---- M4-B Real Payment & Auto-Procurement ----

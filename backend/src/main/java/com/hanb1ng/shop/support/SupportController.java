@@ -2,13 +2,16 @@ package com.hanb1ng.shop.support;
 
 import static com.hanb1ng.shop.support.SupportModels.*;
 
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/api/v1/support")
@@ -71,6 +74,19 @@ public class SupportController {
     @Valid @RequestBody SendMessageInput input
   ) {
     return support.sendMessage(sessionNo, username(user), guestToken, input);
+  }
+
+  @PostMapping(value = "/sessions/{sessionNo}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+  public SseEmitter sendMessageStream(
+    Principal user,
+    @RequestHeader(value = GUEST_HEADER, required = false) String guestToken,
+    @PathVariable UUID sessionNo,
+    @Valid @RequestBody SendMessageInput input,
+    HttpServletResponse response
+  ) {
+    response.setHeader("X-Accel-Buffering", "no");
+    response.setHeader("Cache-Control", "no-cache, no-transform");
+    return support.sendMessageStream(sessionNo, username(user), guestToken, input);
   }
 
   @PostMapping("/sessions/{sessionNo}/claim")

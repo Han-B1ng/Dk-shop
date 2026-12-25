@@ -86,12 +86,12 @@ public class SupportModels {
   @Schema(requiredProperties = { "name", "price", "stock" })
   public record SkuCard(String name, BigDecimal price, int stock) {}
 
-  @Schema(requiredProperties = { "productSlug", "productTitle", "skuName", "price", "stock", "deliveryType" })
+  @Schema(requiredProperties = { "productSlug", "productTitle", "skuName", "stock", "deliveryType" })
   public record SkuCompareRow(
     String productSlug,
     String productTitle,
     String skuName,
-    BigDecimal price,
+    @Schema(nullable = true) BigDecimal price,
     int stock,
     String deliveryType,
     @Schema(nullable = true) String deliveryNote
@@ -266,5 +266,46 @@ public class SupportModels {
     List<TicketReply> replies,
     Instant createdAt,
     Instant updatedAt
+  ) {}
+
+  @Schema(requiredProperties = { "tool", "count" })
+  public record ToolUsageStat(String tool, long count) {}
+
+  @Schema(requiredProperties = { "query", "count", "lastAskedAt" })
+  public record TopQueryStat(String query, long count, Instant lastAskedAt) {}
+
+  @Schema(requiredProperties = {
+    "days",
+    "totalSessions",
+    "handoffSessions",
+    "handoffRate",
+    "userMessages",
+    "openTickets",
+    "totalRuns",
+    "deepSeekRuns",
+    "fallbackRuns",
+    "avgLatencyMs",
+    "totalPromptTokens",
+    "totalCompletionTokens",
+    "totalTokens",
+    "topTools",
+    "recentQueries"
+  })
+  public record SupportAnalyticsSummary(
+    int days,
+    long totalSessions,
+    long handoffSessions,
+    double handoffRate,
+    long userMessages,
+    long openTickets,
+    long totalRuns,
+    long deepSeekRuns,
+    long fallbackRuns,
+    long avgLatencyMs,
+    long totalPromptTokens,
+    long totalCompletionTokens,
+    long totalTokens,
+    List<ToolUsageStat> topTools,
+    List<TopQueryStat> recentQueries
   ) {}
 }
