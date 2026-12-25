@@ -20,6 +20,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -30,6 +31,7 @@ public class HongyuClient {
   private static final Duration PUBLIC_TIMEOUT = Duration.ofSeconds(8);
   private static final Duration MERCHANT_TIMEOUT = Duration.ofSeconds(12);
   private static final Duration CACHE_TTL = Duration.ofSeconds(60);
+  private static final int PUBLIC_CATALOG_MAX_ATTEMPTS = 2;
 
   public record RawWidget(
     String name,
@@ -71,25 +73,49 @@ public class HongyuClient {
   private final String baseUrl;
   private final String appId;
   private final String appKey;
+  private final long publicRetryBackoffMs;
   private final AtomicReference<CacheEntry> cache = new AtomicReference<>();
 
+  @Autowired
   public HongyuClient(
     ObjectMapper json,
     SupplierMapper db,
     @Value("${shop.supplier.hongyu.base-url:https://hongyuhub.com}") String baseUrl,
     @Value("${shop.supplier.hongyu.app-id:}") String appId,
-    @Value("${shop.supplier.hongyu.app-key:}") String appKey
+    @Value("${shop.supplier.hongyu.app-key:}") String appKey,
+    @Value("${shop.supplier.hongyu.public-retry-backoff-ms:1500}") long publicRetryBackoffMs
+  ) {
+    this(
+      json,
+      db,
+      HttpClient
+        .newBuilder()
+        .connectTimeout(PUBLIC_TIMEOUT)
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .build(),
+      baseUrl,
+      appId,
+      appKey,
+      publicRetryBackoffMs
+    );
+  }
+
+  HongyuClient(
+    ObjectMapper json,
+    SupplierMapper db,
+    HttpClient http,
+    String baseUrl,
+    String appId,
+    String appKey,
+    long publicRetryBackoffMs
   ) {
     this.json = json;
     this.db = db;
+    this.http = http;
     this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
     this.appId = appId == null ? "" : appId.trim();
     this.appKey = appKey == null ? "" : appKey.trim();
-    this.http = HttpClient
-      .newBuilder()
-      .connectTimeout(PUBLIC_TIMEOUT)
-      .followRedirects(HttpClient.Redirect.NEVER)
-      .build();
+    this.publicRetryBackoffMs = Math.max(0L, publicRetryBackoffMs);
   }
 
   public boolean isMerchantConfigured() {
@@ -112,65 +138,114 @@ public class HongyuClient {
 
     long started = System.nanoTime();
     Integer statusCode = null;
-    try {
-      var req = HttpRequest
-        .newBuilder(URI.create(baseUrl + "/user/api/index/commodity?categoryId=0"))
-        .timeout(PUBLIC_TIMEOUT)
-        .header("Accept", "application/json")
-        .GET()
-        .build();
-      var res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-      statusCode = res.statusCode();
-      long durationMs = (System.nanoTime() - started) / 1_000_000L;
+    var req = HttpRequest
+      .newBuilder(URI.create(baseUrl + "/user/api/index/commodity?categoryId=0"))
+      .timeout(PUBLIC_TIMEOUT)
+      .header("Accept", "application/json")
+      .GET()
+      .build();
 
-      if (statusCode < 200 || statusCode >= 300) {
-        recordLog("hongyu.public.catalog", statusCode, Map.of("ok", false, "durationMs", durationMs));
-        throw new SupplierFetchException("远端公开目录响应异常: HTTP " + statusCode);
-      }
+    for (int attempt = 1; attempt <= PUBLIC_CATALOG_MAX_ATTEMPTS; attempt++) {
+      try {
+        var res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        statusCode = res.statusCode();
+        long durationMs = (System.nanoTime() - started) / 1_000_000L;
 
-      JsonNode root = json.readTree(res.body());
-      int apiCode = root.path("code").asInt(-1);
-      if (apiCode != 200) {
+        if (statusCode < 200 || statusCode >= 300) {
+          recordLog(
+            "hongyu.public.catalog",
+            statusCode,
+            Map.of("ok", false, "attempts", attempt, "durationMs", durationMs)
+          );
+          throw new SupplierFetchException("远端公开目录响应异常: HTTP " + statusCode);
+        }
+
+        JsonNode root = json.readTree(res.body());
+        int apiCode = root.path("code").asInt(-1);
+        if (apiCode != 200) {
+          recordLog(
+            "hongyu.public.catalog",
+            statusCode,
+            Map.of("ok", false, "apiCode", apiCode, "attempts", attempt, "durationMs", durationMs)
+          );
+          throw new SupplierFetchException("远端公开目录业务状态异常: code=" + apiCode);
+        }
+
+        JsonNode data = root.path("data");
+        int totalCount = data.isArray() ? data.size() : 0;
+        List<HongyuCommodity> valid = parseValidCommodities(data);
+
         recordLog(
           "hongyu.public.catalog",
           statusCode,
-          Map.of("ok", false, "apiCode", apiCode, "durationMs", durationMs)
+          Map.of(
+            "ok",
+            true,
+            "totalCount",
+            totalCount,
+            "validCount",
+            valid.size(),
+            "attempts",
+            attempt,
+            "durationMs",
+            durationMs
+          )
         );
-        throw new SupplierFetchException("远端公开目录业务状态异常: code=" + apiCode);
+
+        cache.set(new CacheEntry(List.copyOf(valid), Instant.now()));
+        return valid;
+      } catch (SupplierFetchException e) {
+        throw e;
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        long durationMs = (System.nanoTime() - started) / 1_000_000L;
+        recordLog(
+          "hongyu.public.catalog",
+          statusCode,
+          Map.of("ok", false, "error", "InterruptedException", "attempts", attempt, "durationMs", durationMs)
+        );
+        throw new SupplierFetchException("拉取公开目录被中断", e);
+      } catch (IOException e) {
+        if (attempt < PUBLIC_CATALOG_MAX_ATTEMPTS) {
+          log.warn(
+            "Hongyu public catalog fetch transient error ({}), retrying once after {}ms",
+            e.getClass().getSimpleName(),
+            publicRetryBackoffMs
+          );
+          if (publicRetryBackoffMs > 0) {
+            try {
+              Thread.sleep(publicRetryBackoffMs);
+            } catch (InterruptedException ie) {
+              Thread.currentThread().interrupt();
+              long durationMs = (System.nanoTime() - started) / 1_000_000L;
+              recordLog(
+                "hongyu.public.catalog",
+                statusCode,
+                Map.of("ok", false, "error", "InterruptedException", "attempts", attempt, "durationMs", durationMs)
+              );
+              throw new SupplierFetchException("拉取公开目录重试退避被中断", ie);
+            }
+          }
+          continue;
+        }
+        long durationMs = (System.nanoTime() - started) / 1_000_000L;
+        recordLog(
+          "hongyu.public.catalog",
+          statusCode,
+          Map.of("ok", false, "error", e.getClass().getSimpleName(), "attempts", attempt, "durationMs", durationMs)
+        );
+        throw new SupplierFetchException("拉取公开目录失败: " + e.getClass().getSimpleName(), e);
+      } catch (RuntimeException e) {
+        long durationMs = (System.nanoTime() - started) / 1_000_000L;
+        recordLog(
+          "hongyu.public.catalog",
+          statusCode,
+          Map.of("ok", false, "error", e.getClass().getSimpleName(), "attempts", attempt, "durationMs", durationMs)
+        );
+        throw new SupplierFetchException("拉取公开目录失败: " + e.getClass().getSimpleName(), e);
       }
-
-      JsonNode data = root.path("data");
-      int totalCount = data.isArray() ? data.size() : 0;
-      List<HongyuCommodity> valid = parseValidCommodities(data);
-
-      recordLog(
-        "hongyu.public.catalog",
-        statusCode,
-        Map.of("ok", true, "totalCount", totalCount, "validCount", valid.size(), "durationMs", durationMs)
-      );
-
-      cache.set(new CacheEntry(List.copyOf(valid), Instant.now()));
-      return valid;
-    } catch (SupplierFetchException e) {
-      throw e;
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      long durationMs = (System.nanoTime() - started) / 1_000_000L;
-      recordLog(
-        "hongyu.public.catalog",
-        statusCode,
-        Map.of("ok", false, "error", "InterruptedException", "durationMs", durationMs)
-      );
-      throw new SupplierFetchException("拉取公开目录被中断", e);
-    } catch (IOException | RuntimeException e) {
-      long durationMs = (System.nanoTime() - started) / 1_000_000L;
-      recordLog(
-        "hongyu.public.catalog",
-        statusCode,
-        Map.of("ok", false, "error", e.getClass().getSimpleName(), "durationMs", durationMs)
-      );
-      throw new SupplierFetchException("拉取公开目录失败: " + e.getClass().getSimpleName(), e);
     }
+    throw new SupplierFetchException("拉取公开目录失败");
   }
 
   public JsonNode connect() {

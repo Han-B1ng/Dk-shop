@@ -205,8 +205,10 @@ public class SupplierSyncService {
       seenExternalIds.add(c.externalId());
       String kind = classifyKind(c);
       String tagsText = c.tags() == null ? "" : String.join(" ", c.tags());
-      String title = buildTitle(c);
-      String summary = buildSummary(kind);
+      var cleaned = cleanTitle(c);
+      String title = cleaned.title();
+      String summary = buildSummary(kind, cleaned.note());
+      String deliveryNote = buildDeliveryNote(cleaned.note());
       var taxonomy = ProductTaxonomyClassifier.classify(
         c.externalId(),
         "SUPPLIER",
@@ -232,6 +234,9 @@ public class SupplierSyncService {
         if (!Boolean.TRUE.equals(db.isTaxonomyLocked(existing.productId()))) {
           db.updateUnlockedTaxonomy(
             existing.productId(),
+            title,
+            summary,
+            deliveryNote,
             categoryId,
             taxonomy.sortOrder(),
             taxonomy.fulfillmentTag(),
@@ -253,7 +258,6 @@ public class SupplierSyncService {
       } else {
         String slug = resolveUniqueSlug(c);
         String iconText = detectIcon(c);
-        String deliveryNote = SupplierAdapter.DEFAULT_UNAVAILABLE_REASON;
         String description = buildDescription(c, kind);
         String extraConfig = serializeExtraConfig(buildAttributes(c, kind), buildFormFields(c, kind));
         boolean featured = FEATURED_EXTERNAL_ID.equals(c.externalId());
@@ -449,17 +453,37 @@ public class SupplierSyncService {
     return "◈";
   }
 
-  static String buildTitle(HongyuCommodity c) {
+  static SupplierTitleCleaner.CleanedTitle cleanTitle(HongyuCommodity c) {
     if (FEATURED_EXTERNAL_ID.equals(c.externalId())) {
-      return "ChatGPT Plus 官方直充月卡";
+      return new SupplierTitleCleaner.CleanedTitle("ChatGPT Plus 官方直充月卡", "");
     }
-    String cleaned = LEADING_EMOJI.matcher(c.name()).replaceFirst("").trim();
-    if (cleaned.isEmpty()) cleaned = c.name().trim();
-    return truncate(cleaned, 120);
+    var cleaned = SupplierTitleCleaner.clean(c.name());
+    if (cleaned.title().isEmpty()) {
+      String fallback = LEADING_EMOJI.matcher(c.name()).replaceFirst("").trim();
+      return new SupplierTitleCleaner.CleanedTitle(truncate(fallback.isEmpty() ? c.name().trim() : fallback, 120), cleaned.note());
+    }
+    return cleaned;
+  }
+
+  static String buildTitle(HongyuCommodity c) {
+    return cleanTitle(c).title();
   }
 
   static String buildSummary(String kind) {
-    return "RECHARGE".equals(kind) ? "官方账号代充 · 实时参考价" : "数字订阅商品 · 实时参考价";
+    return buildSummary(kind, "");
+  }
+
+  static String buildSummary(String kind, String note) {
+    String base = "RECHARGE".equals(kind) ? "官方账号代充 · 实时参考价" : "数字订阅商品 · 实时参考价";
+    if (note == null || note.isBlank()) return base;
+    return truncate(base + "｜" + note.trim(), 255);
+  }
+
+  static String buildDeliveryNote(String note) {
+    if (note == null || note.isBlank()) {
+      return SupplierAdapter.DEFAULT_UNAVAILABLE_REASON;
+    }
+    return truncate(note.trim() + "｜" + SupplierAdapter.DEFAULT_UNAVAILABLE_REASON, 255);
   }
 
   static String buildDescription(HongyuCommodity c, String kind) {

@@ -79,7 +79,10 @@ interface SupplierMapper {
   @Update(
     """
     update products
-    set category_id = #{categoryId},
+    set title = #{title},
+        summary = #{summary},
+        delivery_note = #{deliveryNote},
+        category_id = #{categoryId},
         sort_order = #{sortOrder},
         fulfillment_tag = #{fulfillmentTag},
         group_key = #{groupKey},
@@ -90,6 +93,9 @@ interface SupplierMapper {
   )
   int updateUnlockedTaxonomy(
     @Param("id") long id,
+    @Param("title") String title,
+    @Param("summary") String summary,
+    @Param("deliveryNote") String deliveryNote,
     @Param("categoryId") long categoryId,
     @Param("sortOrder") int sortOrder,
     @Param("fulfillmentTag") String fulfillmentTag,
