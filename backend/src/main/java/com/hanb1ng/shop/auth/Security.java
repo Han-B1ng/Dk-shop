@@ -79,6 +79,17 @@ class Security {
           )
           .permitAll()
           .requestMatchers(
+            HttpMethod.HEAD,
+            "/robots.txt",
+            "/sitemap.xml",
+            "/api/v1/products",
+            "/api/v1/products/**",
+            "/api/v1/categories",
+            "/api/v1/health",
+            "/api/v1/site/**"
+          )
+          .permitAll()
+          .requestMatchers(
             HttpMethod.POST,
             "/api/v1/auth/register",
             "/api/v1/auth/login",

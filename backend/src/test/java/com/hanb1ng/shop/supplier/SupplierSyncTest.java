@@ -147,10 +147,19 @@ class SupplierSyncTest {
     JsonNode chatgpt = json.readTree(featuredRes.getResponse().getContentAsByteArray()).get("items").get(0);
     assertThat(chatgpt.get("priceSyncedAt").asText()).isNotBlank();
     assertThat(chatgpt.get("attributes").size()).isGreaterThanOrEqualTo(3);
-    assertThat(chatgpt.get("formFields").size()).isEqualTo(2);
+    // List endpoint slims heavy detail-only fields (description, formFields, images)
+    assertThat(chatgpt.get("description").asText()).isEmpty();
+    assertThat(chatgpt.get("formFields").size()).isZero();
+
+    var chatgptDetailRes = http
+      .perform(get(BASE + "/products/chatgpt-plus"))
+      .andExpect(status().isOk())
+      .andReturn();
+    JsonNode chatgptDetail = json.readTree(chatgptDetailRes.getResponse().getContentAsByteArray());
+    assertThat(chatgptDetail.get("formFields").size()).isEqualTo(2);
     // Sensitive password field should be marked not required with safe warning placeholder
-    assertThat(chatgpt.get("formFields").get(1).get("required").asBoolean()).isFalse();
-    assertThat(chatgpt.get("formFields").get(1).get("placeholder").asText()).contains("主密码");
+    assertThat(chatgptDetail.get("formFields").get(1).get("required").asBoolean()).isFalse();
+    assertThat(chatgptDetail.get("formFields").get(1).get("placeholder").asText()).contains("主密码");
 
     // Public response must not expose internal supplier fields
     assertThat(chatgpt.properties().stream().map(Map.Entry::getKey)).doesNotContain(
