@@ -18,8 +18,15 @@ const emit = defineEmits<{
   reset: [];
 }>();
 
-const ruleOptions: { value: PriceRuleMode; label: string }[] = [
-  { value: "INHERIT", label: "继承默认加价" },
+const productRuleOptions: { value: PriceRuleMode; label: string }[] = [
+  { value: "INHERIT", label: "继承全局默认加价" },
+  { value: "FIXED_PRICE", label: "固定展示价" },
+  { value: "FIXED_MARKUP", label: "固定加价（元）" },
+  { value: "PERCENT_MARKUP", label: "比例加价（%）" },
+];
+
+const skuRuleOptions: { value: PriceRuleMode; label: string }[] = [
+  { value: "INHERIT", label: "继承商品级 / 默认规则" },
   { value: "FIXED_PRICE", label: "固定展示价" },
   { value: "FIXED_MARKUP", label: "固定加价（元）" },
   { value: "PERCENT_MARKUP", label: "比例加价（%）" },
@@ -199,7 +206,7 @@ function applyQuickPreset(mode: PriceRuleMode, value: number) {
           @change="onProductModeChange"
         >
           <el-option
-            v-for="opt in ruleOptions"
+            v-for="opt in productRuleOptions"
             :key="opt.value"
             :label="opt.label"
             :value="opt.value"
@@ -257,7 +264,7 @@ function applyQuickPreset(mode: PriceRuleMode, value: number) {
           @change="(mode: PriceRuleMode) => onSkuModeChange(sku, mode)"
         >
           <el-option
-            v-for="opt in ruleOptions"
+            v-for="opt in skuRuleOptions"
             :key="opt.value"
             :label="opt.label"
             :value="opt.value"

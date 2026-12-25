@@ -65,7 +65,7 @@ class Catalog {
     return null;
   }
 
-  private ExtraUi parseExtraUi(String raw) {
+  private ExtraUi parseExtraUi(String raw, boolean includeFormFields) {
     if (raw == null || raw.isBlank()) return new ExtraUi(List.of(), List.of());
     try {
       JsonNode root = json.readTree(raw);
@@ -81,13 +81,15 @@ class Catalog {
         }
       }
       List<FormField> fields = List.of();
-      JsonNode fieldNode = root.get("formFields");
-      if (fieldNode != null && fieldNode.isArray()) {
-        try {
-          fields = json.convertValue(fieldNode, FORM_FIELDS_TYPE);
-          if (fields == null) fields = List.of();
-        } catch (IllegalArgumentException ignored) {
-          fields = List.of();
+      if (includeFormFields) {
+        JsonNode fieldNode = root.get("formFields");
+        if (fieldNode != null && fieldNode.isArray()) {
+          try {
+            fields = json.convertValue(fieldNode, FORM_FIELDS_TYPE);
+            if (fields == null) fields = List.of();
+          } catch (IllegalArgumentException ignored) {
+            fields = List.of();
+          }
         }
       }
       return new ExtraUi(attrs, fields);
@@ -138,10 +140,11 @@ class Catalog {
     BigDecimal seriesMinPrice,
     BigDecimal seriesMaxPrice,
     List<SeriesVariantPreview> seriesVariants,
-    List<SiblingProduct> siblings
+    List<SiblingProduct> siblings,
+    boolean slim
   ) {
     String reason = reason(p, skus);
-    ExtraUi extra = parseExtraUi(p.extraConfig());
+    ExtraUi extra = parseExtraUi(p.extraConfig(), !slim);
     return new ProductView(
       p.id(),
       p.categoryId(),
@@ -151,17 +154,17 @@ class Catalog {
       p.iconText(),
       p.coverImage(),
       p.deliveryNote(),
-      p.description(),
+      slim ? "" : p.description(),
       p.sourceType(),
       p.pricingType(),
       p.deliveryType(),
       p.status(),
       skus,
-      images,
+      slim ? List.of() : images,
       p.favorite(),
       p.featured(),
       extra.attributes(),
-      extra.formFields(),
+      slim ? List.of() : extra.formFields(),
       p.priceSyncedAt(),
       reason == null,
       reason,
@@ -179,11 +182,11 @@ class Catalog {
     );
   }
 
-  private ProductView view(Row p, List<Sku> skus, List<String> images) {
-    return view(p, skus, images, 1, minPriceOf(skus), minPriceOf(skus), List.of(), List.of());
+  private ProductView view(Row p, List<Sku> skus, List<String> images, boolean slim) {
+    return view(p, skus, images, 1, minPriceOf(skus), minPriceOf(skus), List.of(), List.of(), slim);
   }
 
-  private List<ProductView> views(List<Row> rows, boolean admin) {
+  private List<ProductView> views(List<Row> rows, boolean admin, boolean slim) {
     if (rows.isEmpty()) return List.of();
     var ids = rows.stream().map(Row::id).toList();
     var skus = db
@@ -192,13 +195,17 @@ class Catalog {
       .collect(
         groupingBy(SkuRow::productId, mapping(s -> new Sku(s.name(), s.price(), s.stock()), toList()))
       );
-    var images = db
-      .images(ids)
-      .stream()
-      .collect(groupingBy(ImageRow::productId, mapping(ImageRow::url, toList())));
+    Map<Long, List<String>> images = slim
+      ? Map.of()
+      : db
+        .images(ids)
+        .stream()
+        .collect(groupingBy(ImageRow::productId, mapping(ImageRow::url, toList())));
     return rows
       .stream()
-      .map(row -> view(row, skus.getOrDefault(row.id(), List.of()), images.getOrDefault(row.id(), List.of())))
+      .map(row ->
+        view(row, skus.getOrDefault(row.id(), List.of()), images.getOrDefault(row.id(), List.of()), slim)
+      )
       .toList();
   }
 
@@ -315,7 +322,7 @@ class Catalog {
   private ProductView loadOne(String slug, String username, boolean admin) {
     var row = db.find(slug, username, admin);
     if (row == null) throw missing();
-    ProductView base = views(List.of(row), admin).getFirst();
+    ProductView base = views(List.of(row), admin, false).getFirst();
     if (row.groupKey() == null || row.groupKey().isBlank()) {
       return base;
     }
@@ -323,7 +330,7 @@ class Catalog {
     if (siblingRows.size() <= 1) {
       return base;
     }
-    List<ProductView> siblingViews = new ArrayList<>(views(siblingRows, false));
+    List<ProductView> siblingViews = new ArrayList<>(views(siblingRows, false, true));
     siblingViews.sort(
       Comparator.comparing((ProductView s) -> minPriceOf(s.skus()), Comparator.nullsLast(BigDecimal::compareTo))
         .thenComparingInt(ProductView::sortOrder)
@@ -475,7 +482,7 @@ class Catalog {
         0,
         Integer.MAX_VALUE
       );
-      List<ProductView> collapsed = new ArrayList<>(collapseSeries(views(db.listAll(allFilter), false)));
+      List<ProductView> collapsed = new ArrayList<>(collapseSeries(views(db.listAll(allFilter), false, true)));
       sortProductViews(collapsed, sort);
       long total = collapsed.size();
       int from = Math.min((page - 1) * size, collapsed.size());
@@ -496,7 +503,7 @@ class Catalog {
       (page - 1) * size,
       size
     );
-    return new Page(views(db.list(filter), admin), db.count(filter), page, size);
+    return new Page(views(db.list(filter), admin, !admin), db.count(filter), page, size);
   }
 
   private static void sortProductViews(List<ProductView> items, Sort sort) {
@@ -546,7 +553,7 @@ class Catalog {
       0,
       Integer.MAX_VALUE
     );
-    List<ProductView> all = views(db.listAll(filter), false);
+    List<ProductView> all = views(db.listAll(filter), false, true);
     Map<Long, List<ProductView>> byCat = all
       .stream()
       .collect(groupingBy(ProductView::categoryId, LinkedHashMap::new, toList()));
